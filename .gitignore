@@ -32,3 +32,6 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Ablage von Claude (nicht ins Repo)
+Claude outputs/
