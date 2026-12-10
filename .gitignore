@@ -35,3 +35,7 @@ google-services.json
 
 # Ablage von Claude (nicht ins Repo)
 Claude outputs/
+
+# Capacitor-Android (Build-Hilfsdateien, nicht ins Repo)
+node_modules/
+www/

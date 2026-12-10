@@ -1,0 +1,52 @@
+workflows:
+  # Android-App (Capacitor) aus dem STAGING-Repo.
+  # Startet nur von Hand in Codemagic ("Start new build"), nicht bei jedem Push,
+  # damit normale Staging-Tests keine Build-Minuten verbrauchen.
+  # Das Live-Repo und der iOS-Workflow dort sind davon nicht betroffen.
+  android-capacitor-build:
+    name: Android Capacitor Build (Staging)
+    max_build_duration: 60
+    instance_type: linux_x2
+
+    environment:
+      android_signing:
+        # Muss EXAKT der Name sein, unter dem du android.keystore in Codemagic
+        # hochgeladen hast (Team settings > Code signing identities > Android keystores)
+        - fristenwaechter_upload
+      vars:
+        # Anzeige-Version im Play Store (versionName)
+        APP_VERSION: "2.0"
+        # versionCode = VERSION_CODE_BASE + Codemagic-Buildnummer.
+        # Muss höher sein als jede bisher hochgeladene Version (TWA zuletzt 10).
+        VERSION_CODE_BASE: "100"
+      node: 22
+      java: 21
+
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci || npm install
+
+      - name: Prepare web files for Capacitor (www)
+        script: |
+          rm -rf www && mkdir -p www
+          cp index.html app.js styles.css manifest.json datenschutz.html impressum.html support.html www/
+          cp -R icons www/
+          # Android-Version (Erinnerungen, Google-Play-Kauf) überschreibt die Web-Dateien.
+          cp android-web/index.html android-web/app.js android-web/styles.css www/
+
+      - name: Sync Capacitor Android platform
+        script: npx cap sync android
+
+      - name: Build Android App Bundle (.aab) and APK
+        script: |
+          VERSION_CODE=$((VERSION_CODE_BASE + BUILD_NUMBER))
+          echo "versionName=$APP_VERSION versionCode=$VERSION_CODE"
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease \
+            -PversionCode=$VERSION_CODE \
+            -PversionName=$APP_VERSION
+
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+      - android/app/build/outputs/apk/release/*.apk
