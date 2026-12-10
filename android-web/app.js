@@ -26,7 +26,7 @@ const IMPRINT_URL = "https://echoreachai.github.io/fristenwaechter/impressum.htm
 
 // Stand der App-Webdateien — steht unten im Menü, damit man im Test
 // sofort sieht, ob der neue Build läuft.
-const APP_WEB_VERSION = "2026-12-10a-android";
+const APP_WEB_VERSION = "2026-12-10b-android";
 
 // In der iOS-App stellt die Capacitor-Bridge nur window.Capacitor.nativePromise
 // bereit. Capacitor.registerPlugin() gibt es dort NICHT — das kommt aus dem
@@ -3343,6 +3343,7 @@ $("#import-replace").addEventListener("click", () => {
   persistAndReload(importedEntries, `${importedEntries.length} Einträge wiederhergestellt.`);
 });
 function persistAndReload(next, message) {
+  try { localStorage.setItem("fw_import_hint_done", "1"); } catch (err) { /* egal */ }
   entries = next;
   saveEntries(entries);
   render();
@@ -4542,4 +4543,49 @@ if (NativeApp) {
   } catch (err) {
     console.warn("Zurück-Taste konnte nicht übernommen werden:", err);
   }
+}
+
+/* ---------- Android-App: Hinweis auf Backup-Import beim ersten Start ----------
+   Wer von der alten Android-Version (TWA) kommt, startet mit leerer App,
+   weil die neue App einen eigenen Speicher hat. Solange noch keine Einträge
+   da sind, bietet die App den Import des Backups an. */
+const IMPORT_HINT_KEY = "fw_import_hint_done";
+function updateImportHint() {
+  const banner = document.getElementById("fw-import-hint");
+  if (!banner) return;
+  let done = false;
+  try { done = localStorage.getItem(IMPORT_HINT_KEY) === "1"; } catch (err) { /* egal */ }
+  banner.style.display = !done && entries.length === 0 ? "flex" : "none";
+}
+if (IS_ANDROID_APP) {
+  // Die Capacitor-Konfiguration legt die Web-Ansicht für iOS unter die
+  // Statusleiste; auf Android bleibt sie darunter (Abstände kommen per CSS).
+  if (StatusBarPlugin) Promise.resolve(StatusBarPlugin.setOverlaysWebView({ overlay: false })).catch(() => {});
+
+  const banner = document.createElement("div");
+  banner.className = "fw-notif-banner";
+  banner.id = "fw-import-hint";
+  banner.setAttribute("role", "status");
+  banner.style.display = "none";
+  banner.style.flexWrap = "wrap";
+  banner.innerHTML = '<span><strong>Willkommen in der neuen Version!</strong> Du hast vor dem Update ein Backup gespeichert? Dann hol dir deine Einträge hier zurück.</span>' +
+    '<button type="button" id="fw-import-hint-btn">Backup importieren</button>' +
+    '<button type="button" id="fw-import-hint-no" style="background:transparent;color:inherit;border:1px solid currentColor">Nein, danke</button>';
+  const notifBannerEl = document.getElementById("fw-notif-banner");
+  notifBannerEl.parentNode.insertBefore(banner, notifBannerEl);
+  document.getElementById("fw-import-hint-btn").addEventListener("click", () => {
+    document.getElementById("menu-import").click();
+  });
+  document.getElementById("fw-import-hint-no").addEventListener("click", () => {
+    try { localStorage.setItem(IMPORT_HINT_KEY, "1"); } catch (err) { /* egal */ }
+    updateImportHint();
+  });
+  // Nach dem ersten eigenen Eintrag oder einem Import verschwindet der Hinweis
+  // (saveEntries() ruft window.fwRemindersChanged auf).
+  const origFwChanged = window.fwRemindersChanged;
+  window.fwRemindersChanged = () => {
+    updateImportHint();
+    if (typeof origFwChanged === "function") origFwChanged();
+  };
+  updateImportHint();
 }
