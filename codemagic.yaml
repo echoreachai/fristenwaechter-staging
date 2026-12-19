@@ -29,7 +29,7 @@ workflows:
       - name: Prepare web files for Capacitor (www)
         script: |
           rm -rf www && mkdir -p www
-          cp index.html app.js styles.css manifest.json datenschutz.html impressum.html support.html www/
+          cp index.html app.js i18n.js styles.css manifest.json datenschutz.html impressum.html support.html www/
           cp -R icons www/
           # Android-Version (Erinnerungen, Google-Play-Kauf) überschreibt die Web-Dateien.
           cp android-web/index.html android-web/app.js android-web/styles.css www/

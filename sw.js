@@ -1,9 +1,10 @@
-const CACHE_NAME = "fristen-waechter-v10";
+const CACHE_NAME = "fristen-waechter-v11";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./i18n.js",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -68,7 +69,10 @@ async function checkDeadlinesAndNotify() {
   // Kein offenes Fenster: Service Worker hat keinen Zugriff auf localStorage,
   // daher nur ein allgemeiner Hinweis, falls die API tatsächlich feuert.
   await self.registration.showNotification("Fristen-Wächter", {
-    body: "Öffne die App, um zu prüfen, ob eine Frist bald abläuft.",
+    // Die Sprachwahl der App (localStorage) ist hier nicht lesbar -> Gerätesprache
+    body: /^de\b/i.test((self.navigator && self.navigator.language) || "de")
+      ? "Öffne die App, um zu prüfen, ob eine Frist bald abläuft."
+      : "Open the app to check whether a deadline is coming up.",
     icon: "icons/icon-192.png",
     badge: "icons/icon-192.png",
     tag: "fristen-reminder",

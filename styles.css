@@ -866,6 +866,9 @@ body{
 }
 .fw-seg-opt input:checked + span::before{ content: "✓ "; white-space: pre; }
 .fw-seg-opt input:focus-visible + span{ outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Sprachwahl: Optionen untereinander, Text darf umbrechen */
+.fw-seg-stack{ flex-direction: column; }
+.fw-seg-stack .fw-seg-opt span{ white-space: normal; }
 .fw-a11y-preview{
   border: 1px solid var(--line);
   border-radius: 12px;
