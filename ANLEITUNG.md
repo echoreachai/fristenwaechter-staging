@@ -1,3 +1,37 @@
+# Fristen-Wächter – Englisch, CSP & Zugangsdaten für iOS (Web 2026-12-19a)
+
+## Was neu ist
+- **Sprachauswahl:** Menü ☰ → „🌐 Sprache / Language“: Automatisch (Gerätesprache),
+  Deutsch oder English. Ohne eigene Wahl folgt die App der Gerätesprache, d. h. Nutzer
+  mit englisch eingestelltem Handy sehen die App ab diesem Update auf Englisch.
+  Kündigungs-/Einspruchsschreiben, Datenschutz und Impressum bleiben deutsch.
+- **Content-Security-Policy** in allen drei `index.html` (Root, android-web, ios-web).
+  Das Inline-Skript im `<head>` ist nach `i18n.js` umgezogen, pdf.js wird erst bei
+  Bedarf geladen.
+- **iOS:** `ios-web/` hat jetzt die Zugangsdaten-Funktion und das Barrierefreiheits-
+  Update (ios-web/app.js und styles.css entsprechen dem Root-Stand, index.html bis
+  auf die iOS-Viewport-Zeile).
+- Service Worker: Cache `v11`, `i18n.js` ist Teil des Offline-Caches.
+
+## Getestet
+Browser-Tests (Chromium, deutsche und englische Gerätesprache) für Root, Android- und
+iOS-Variante: Abo mit Zugangsdaten anlegen (Passwort nicht im Klartext gespeichert),
+Foto- und PDF-Scan mit Texterkennung, Sprachwechsel, Kündigungs-PDF, verschlüsseltes
+Backup + Import, App ohne `i18n.js` (läuft deutsch weiter). Keine CSP-Verletzungen.
+**Nicht** getestet: echte Geräte / native Builds.
+
+## Übernehmen
+1. Live-Repo: index.html, app.js, **i18n.js (neu)**, styles.css, sw.js, codemagic.yaml,
+   android-web/index.html, android-web/app.js, android-web/styles.css,
+   ios-web/index.html, ios-web/app.js, ios-web/styles.css kopieren.
+2. **iOS-Workflow in codemagic.yaml (Live-Repo):** in der `cp`-Zeile, die die Web-Dateien
+   nach `www/` kopiert, `i18n.js` ergänzen. Fehlt sie, bleibt die App deutsch und der
+   Sprach-Menüpunkt wirkungslos – kaputt geht aber nichts.
+3. Android bekommt das Web-Update ohne neues App-Paket; iOS braucht einen neuen Build
+   (ggf. APP_VERSION / MARKETING_VERSION erhöhen).
+
+---
+
 # Fristen-Wächter – Zugangsdaten bei Abos (Web 2026-11-25a)
 
 ## Was neu ist

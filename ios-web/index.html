@@ -2,6 +2,10 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
+  <!-- Content-Security-Policy: nur eigene Dateien + die CDN-Bibliotheken (jsPDF, pdf.js, Tesseract
+       inkl. Sprachdaten, alle über cdn.jsdelivr.net). Kein Inline-JavaScript; Inline-Styles bleiben
+       erlaubt (style-Attribute im Markup). 'wasm-unsafe-eval' braucht die Texterkennung (WebAssembly). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' data: blob:; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'" />
   <!-- iOS-App: kein Seiten-Zoom (WKWebView blieb nach dem Reinzoomen hängen). Belege lassen sich im Beleg-Viewer per Tippen vergrößern. -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Fristen-Wächter</title>
@@ -13,6 +17,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- Sprache + frühe Bedienungshilfen (vorher Inline-Skript; wegen der CSP ausgelagert) -->
+  <script src="i18n.js"></script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -30,6 +36,8 @@
           <button class="fw-menu-item" id="menu-import">📥 Backup importieren</button>
           <button class="fw-menu-item" id="menu-sender">👤 Absenderdaten</button>
           <button class="fw-menu-item" id="menu-garantie">🛡️ Garantie-Archiv</button>
+          <button class="fw-menu-item" id="menu-a11y">🎨 Darstellung &amp; Bedienungshilfen</button>
+          <button class="fw-menu-item" id="menu-lang">🌐 Sprache / Language</button>
           <button class="fw-menu-item" id="menu-pro" style="display:none">⭐ Fristen-Wächter Pro</button>
           <button class="fw-menu-item" id="menu-feedback">💬 Feedback senden</button>
           <button class="fw-menu-item" id="menu-legal" style="display:none">📄 Datenschutz &amp; Impressum</button>
@@ -38,13 +46,13 @@
       </div>
     </div>
     <p class="fw-sub">Retouren-Fristen &amp; Kündigungstermine im Blick — lokal &amp; ohne Postfach-Suche.</p>
-    <div class="fw-stats">
+    <div class="fw-stats" role="group" aria-label="Übersicht">
       <div class="fw-stat">
         <div class="fw-stat-num" id="stat-dringend" style="color:var(--red)">0</div>
         <div class="fw-stat-label">Dringend</div>
       </div>
       <div class="fw-stat">
-        <div class="fw-stat-num" id="stat-bald" style="color:var(--amber)">0</div>
+        <div class="fw-stat-num" id="stat-bald" style="color:var(--amber-ink)">0</div>
         <div class="fw-stat-label">Bald fällig</div>
       </div>
       <div class="fw-stat">
@@ -66,15 +74,16 @@
     </div>
   </header>
 
+  <main id="fw-main">
   <div class="fw-notif-banner" id="fw-notif-banner" style="display:none">
     <span></span>
     <button id="fw-notif-btn">Aktivieren</button>
   </div>
 
-  <div class="fw-error" id="fw-error" style="display:none"></div>
+  <div class="fw-error" id="fw-error" role="alert" style="display:none"></div>
 
   <div class="fw-toolbar">
-    <div class="fw-tabs">
+    <div class="fw-tabs" role="group" aria-label="Einträge filtern">
       <button class="fw-tab active" data-filter="aktiv">Aktiv</button>
       <button class="fw-tab" data-filter="erledigt">Erledigt</button>
       <button class="fw-tab" data-filter="alle">Alle</button>
@@ -83,8 +92,8 @@
   </div>
 
   <div class="fw-search-row">
-    <input type="search" class="fw-input" id="search-input" placeholder="Suchen (Titel, Notiz, Referenz) …" />
-    <select class="fw-input" id="sort-select">
+    <input type="search" class="fw-input" id="search-input" placeholder="Suchen (Titel, Notiz, Referenz) …" aria-label="Einträge durchsuchen" />
+    <select class="fw-input" id="sort-select" aria-label="Sortierung">
       <option value="deadline-asc">Frist: bald zuerst</option>
       <option value="deadline-desc">Frist: spät zuerst</option>
       <option value="created-desc">Zuletzt hinzugefügt</option>
@@ -92,7 +101,8 @@
     </select>
   </div>
 
-  <div class="fw-list" id="fw-list"></div>
+  <div class="fw-list" id="fw-list" role="list" aria-label="Fristen"></div>
+  </main>
 
   <button class="fw-fab" id="fab-add" aria-label="Neue Frist hinzufügen">+</button>
 
@@ -103,8 +113,8 @@
       <p class="fw-modal-sub">Alles bleibt lokal auf diesem Gerät gespeichert.</p>
       <form id="fw-form">
         <div class="fw-field" id="field-art">
-          <span class="fw-label">Art</span>
-          <div class="fw-type-toggle">
+          <span class="fw-label" id="label-art">Art</span>
+          <div class="fw-type-toggle" role="radiogroup" aria-labelledby="label-art">
             <div class="fw-type-opt active" data-type="retoure">Widerruf / Retoure</div>
             <div class="fw-type-opt" data-type="abo">Abo-Kündigung</div>
             <div class="fw-type-opt" data-type="strafzettel">Strafzettel</div>
@@ -126,9 +136,9 @@
             <button type="button" class="fw-action" id="btn-add-page-camera">📷 Weitere Seite fotografieren</button>
             <button type="button" class="fw-action" id="btn-add-page-gallery">🖼️ Aus Galerie / Dateien</button>
           </div>
-          <p class="fw-hint" id="file-error" style="display:none;color:var(--red)"></p>
-          <div class="fw-ocr-status" id="ocr-status" style="display:none">
-            <span class="fw-ocr-spinner" id="ocr-spinner"></span>
+          <p class="fw-hint" id="file-error" role="alert" style="display:none;color:var(--red)"></p>
+          <div class="fw-ocr-status" id="ocr-status" role="status" aria-live="polite" style="display:none">
+            <span class="fw-ocr-spinner" id="ocr-spinner" aria-hidden="true"></span>
             <span id="ocr-status-text"></span>
           </div>
           <p class="fw-hint">Füllt Datum, Betrag & mehr automatisch aus — die restlichen Felder unten kannst du danach einfach noch prüfen. Bei mehrseitigen Rechnungen: mehrere Fotos nacheinander hinzufügen, die Erkennung sucht dann über alle Seiten.</p>
@@ -161,6 +171,21 @@
             <span>🔁 Als Serie fortsetzen <span class="fw-pro-badge">PRO</span></span>
           </label>
           <p class="fw-hint">Wenn du bis zur Frist nicht kündigst, springt die Frist automatisch ein Intervall weiter — der Zähler startet neu.</p>
+
+          <details class="fw-zugang-box" id="zugang-box">
+            <summary><span aria-hidden="true">🔑</span> Zugangsdaten speichern <span class="fw-optional">(optional)</span></summary>
+            <p class="fw-hint fw-zugang-note">Werden verschlüsselt und nur auf diesem Gerät gespeichert. Lesbar sind sie nur hier in der App.</p>
+            <label class="fw-label" for="input-zugang-login">Login (E-Mail oder Benutzername)</label>
+            <input type="text" class="fw-input" id="input-zugang-login" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" placeholder="z. B. alex@example.de" />
+            <label class="fw-label" for="input-zugang-pw" style="margin-top:10px">Passwort</label>
+            <div class="fw-secret-row">
+              <input type="text" class="fw-input fw-secret" id="input-zugang-pw" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" data-lpignore="true" data-1p-ignore />
+              <button type="button" class="fw-btn-secondary fw-secret-toggle" data-target="input-zugang-pw" aria-pressed="false">Anzeigen</button>
+            </div>
+            <label class="fw-label" for="input-zugang-url" style="margin-top:10px">Login-Seite (optional)</label>
+            <input type="text" inputmode="url" class="fw-input" id="input-zugang-url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="https://…" />
+            <p class="fw-hint" id="zugang-unavailable" role="alert" style="display:none;color:var(--red)"></p>
+          </details>
         </div>
 
         <div class="fw-field" id="field-strafzettel" style="display:none">
@@ -328,10 +353,11 @@
       <p class="fw-modal-sub">Enthält alle Einträge inkl. hinterlegter Fotos/PDFs. Die Datei bleibt bei dir — es wird nichts hochgeladen.</p>
 
       <div class="fw-field">
-        <label class="fw-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13.5px;">
+        <label class="fw-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:calc(13.5px * var(--fs));">
           <input type="checkbox" id="export-encrypt-toggle" style="width:16px;height:16px;" />
           Mit Passwort verschlüsseln
         </label>
+        <p class="fw-hint" id="export-zugang-hint" style="display:none">🔑 Gespeicherte Zugangsdaten kommen nur in ein verschlüsseltes Backup. Ohne Passwort werden sie weggelassen.</p>
       </div>
       <div class="fw-field" id="export-pw-field" style="display:none">
         <label class="fw-label" for="export-pw">Passwort</label>
@@ -342,7 +368,7 @@
         <input type="password" class="fw-input" id="export-pw2" autocomplete="new-password" />
         <p class="fw-hint">Wichtig: Ohne dieses Passwort lässt sich das Backup später nicht mehr entschlüsseln.</p>
       </div>
-      <p class="fw-hint" id="export-error" style="display:none;color:var(--red)"></p>
+      <p class="fw-hint" id="export-error" role="alert" style="display:none;color:var(--red)"></p>
 
       <div class="fw-modal-actions">
         <button type="button" class="fw-btn-secondary" id="export-cancel">Abbrechen</button>
@@ -366,7 +392,7 @@
         <input type="password" class="fw-input" id="import-pw" autocomplete="current-password" />
       </div>
       <p class="fw-hint" id="import-info" style="display:none"></p>
-      <p class="fw-hint" id="import-error" style="display:none;color:var(--red)"></p>
+      <p class="fw-hint" id="import-error" role="alert" style="display:none;color:var(--red)"></p>
 
       <div class="fw-modal-actions" id="import-initial-actions">
         <button type="button" class="fw-btn-secondary" id="import-cancel">Abbrechen</button>
@@ -396,10 +422,171 @@
         <label class="fw-label" for="sender-plzort">PLZ &amp; Ort</label>
         <input class="fw-input" id="sender-plzort" placeholder="z. B. 47798 Krefeld" />
       </div>
-      <p class="fw-hint" id="sender-error" style="display:none;color:var(--red)"></p>
+      <p class="fw-hint" id="sender-error" role="alert" style="display:none;color:var(--red)"></p>
       <div class="fw-modal-actions">
         <button type="button" class="fw-btn-secondary" id="sender-cancel">Abbrechen</button>
         <button type="button" class="fw-btn-primary" id="sender-save">Speichern</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zugangsdaten (Abo) -->
+  <div class="fw-overlay" id="zugang-overlay" style="display:none">
+    <div class="fw-modal">
+      <div class="fw-modal-header-row">
+        <div>
+          <h2 class="fw-modal-title">Zugangsdaten</h2>
+          <p class="fw-modal-sub" id="zugang-sub"></p>
+        </div>
+        <button type="button" class="fw-viewer-close" id="zugang-close" aria-label="Schließen">✕</button>
+      </div>
+
+      <!-- Ansicht -->
+      <div id="zugang-view" style="display:none">
+        <div class="fw-zugang-row" id="zugang-row-login">
+          <span class="fw-label">Login</span>
+          <div class="fw-zugang-value-row">
+            <span class="fw-zugang-value" id="zugang-show-login"></span>
+            <button type="button" class="fw-action" id="zugang-copy-login">Kopieren</button>
+          </div>
+        </div>
+        <div class="fw-zugang-row" id="zugang-row-pw">
+          <span class="fw-label">Passwort</span>
+          <div class="fw-zugang-value-row">
+            <span class="fw-zugang-value fw-mono" id="zugang-show-pw" aria-live="polite">••••••••</span>
+            <button type="button" class="fw-action" id="zugang-reveal" aria-pressed="false">Anzeigen</button>
+            <button type="button" class="fw-action" id="zugang-copy-pw">Kopieren</button>
+          </div>
+        </div>
+        <div class="fw-zugang-row" id="zugang-row-url">
+          <span class="fw-label">Login-Seite</span>
+          <div class="fw-zugang-value-row">
+            <span class="fw-zugang-value" id="zugang-show-url"></span>
+            <button type="button" class="fw-action" id="zugang-open-url">Öffnen</button>
+          </div>
+        </div>
+        <p class="fw-hint">🔒 Verschlüsselt auf diesem Gerät gespeichert. Ein kopiertes Passwort wird nach 60 Sekunden aus der Zwischenablage entfernt, solange die App geöffnet ist.</p>
+        <div class="fw-modal-actions">
+          <button type="button" class="fw-btn-secondary danger" id="zugang-remove">Entfernen</button>
+          <button type="button" class="fw-btn-primary" id="zugang-edit">Bearbeiten</button>
+        </div>
+      </div>
+
+      <!-- Bearbeiten -->
+      <form id="zugang-form" style="display:none" autocomplete="off">
+        <div class="fw-field">
+          <label class="fw-label" for="zugang-edit-login">Login (E-Mail oder Benutzername)</label>
+          <input type="text" class="fw-input" id="zugang-edit-login" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" />
+        </div>
+        <div class="fw-field">
+          <label class="fw-label" for="zugang-edit-pw">Passwort</label>
+          <div class="fw-secret-row">
+            <input type="text" class="fw-input fw-secret" id="zugang-edit-pw" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" data-lpignore="true" data-1p-ignore />
+            <button type="button" class="fw-btn-secondary fw-secret-toggle" data-target="zugang-edit-pw" aria-pressed="false">Anzeigen</button>
+          </div>
+        </div>
+        <div class="fw-field">
+          <label class="fw-label" for="zugang-edit-url">Login-Seite (optional)</label>
+          <input type="text" inputmode="url" class="fw-input" id="zugang-edit-url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="https://…" />
+        </div>
+        <p class="fw-hint">Werden verschlüsselt und nur auf diesem Gerät gespeichert.</p>
+        <p class="fw-hint" id="zugang-error" role="alert" style="display:none;color:var(--red)"></p>
+        <div class="fw-modal-actions">
+          <button type="button" class="fw-btn-secondary" id="zugang-cancel">Abbrechen</button>
+          <button type="submit" class="fw-btn-primary" id="zugang-save">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Darstellung & Bedienungshilfen -->
+  <div class="fw-overlay" id="a11y-overlay" style="display:none">
+    <div class="fw-modal">
+      <div class="fw-modal-header-row">
+        <div>
+          <h2 class="fw-modal-title">Darstellung &amp; Bedienungshilfen</h2>
+          <p class="fw-modal-sub">Gilt nur auf diesem Gerät. „Automatisch“ übernimmt die Einstellung deines Systems.</p>
+        </div>
+        <button type="button" class="fw-viewer-close" id="a11y-close" aria-label="Schließen">✕</button>
+      </div>
+
+      <fieldset class="fw-seg-group">
+        <legend class="fw-label">Design</legend>
+        <div class="fw-seg">
+          <label class="fw-seg-opt"><input type="radio" name="a11y-theme" value="auto" /><span>Automatisch</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-theme" value="light" /><span>Hell</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-theme" value="dark" /><span>Dunkel</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="fw-seg-group">
+        <legend class="fw-label">Kontrast</legend>
+        <div class="fw-seg">
+          <label class="fw-seg-opt"><input type="radio" name="a11y-contrast" value="auto" /><span>Automatisch</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-contrast" value="normal" /><span>Normal</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-contrast" value="more" /><span>Hoch</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="fw-seg-group">
+        <legend class="fw-label">Textgröße</legend>
+        <div class="fw-seg">
+          <label class="fw-seg-opt"><input type="radio" name="a11y-text" value="auto" /><span>Automatisch</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-text" value="1" /><span>Standard</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-text" value="1.15" /><span>Groß</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-text" value="1.3" /><span>Sehr groß</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-text" value="1.5" /><span>Maximal</span></label>
+        </div>
+        <p class="fw-hint" id="a11y-text-hint"></p>
+      </fieldset>
+
+      <fieldset class="fw-seg-group">
+        <legend class="fw-label">Bewegung</legend>
+        <div class="fw-seg">
+          <label class="fw-seg-opt"><input type="radio" name="a11y-motion" value="auto" /><span>Automatisch</span></label>
+          <label class="fw-seg-opt"><input type="radio" name="a11y-motion" value="reduce" /><span>Animationen reduzieren</span></label>
+        </div>
+      </fieldset>
+
+      <span class="fw-label" aria-hidden="true">Vorschau</span>
+      <div class="fw-a11y-preview" aria-hidden="true">
+        <div class="fw-card-top">
+          <span class="fw-type-badge" style="color:var(--red);border-color:var(--red)">Dringend</span>
+          <span class="fw-type-badge" style="color:var(--amber-ink);border-color:var(--amber-ink)">Bald fällig</span>
+          <span class="fw-type-badge" style="color:var(--green);border-color:var(--green)">Sicher</span>
+        </div>
+        <p class="fw-produkt">Rückgabe Winterjacke</p>
+        <p class="fw-meta">Fristende: Fr., 20.11.2026 · noch 3 Tage</p>
+      </div>
+      <p class="fw-hint" id="a11y-system" aria-live="polite"></p>
+
+      <div class="fw-modal-actions">
+        <button type="button" class="fw-btn-secondary" id="a11y-reset">Zurücksetzen</button>
+        <button type="button" class="fw-btn-primary" id="a11y-done">Fertig</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sprache / Language -->
+  <div class="fw-overlay" id="lang-overlay" style="display:none">
+    <div class="fw-modal">
+      <div class="fw-modal-header-row">
+        <div>
+          <h2 class="fw-modal-title">🌐 Sprache / Language</h2>
+        </div>
+        <button type="button" class="fw-viewer-close" id="lang-close" aria-label="Schließen">✕</button>
+      </div>
+      <fieldset class="fw-seg-group" aria-label="Sprache / Language">
+        <div class="fw-seg fw-seg-stack">
+          <label class="fw-seg-opt"><input type="radio" name="fw-lang" value="auto" /><span>Automatisch (Gerätesprache)</span></label>
+          <label class="fw-seg-opt" lang="de"><input type="radio" name="fw-lang" value="de" /><span>Deutsch</span></label>
+          <label class="fw-seg-opt" lang="en"><input type="radio" name="fw-lang" value="en" /><span>English</span></label>
+        </div>
+      </fieldset>
+      <p class="fw-hint">Die App startet danach kurz neu. Kündigungs- und Einspruchsschreiben bleiben auf Deutsch, weil sie an deutsche Anbieter und Behörden gehen.</p>
+      <div class="fw-modal-actions">
+        <button type="button" class="fw-btn-secondary" id="lang-cancel">Abbrechen</button>
+        <button type="button" class="fw-btn-primary" id="lang-apply">Übernehmen</button>
       </div>
     </div>
   </div>
@@ -498,9 +685,9 @@
       <div class="fw-field">
         <label class="fw-label" for="feedback-text">Deine Nachricht</label>
         <textarea class="fw-textarea" id="feedback-text" style="min-height:130px" placeholder="Was funktioniert gut, was nicht, welche Ideen hast du?" maxlength="1500"></textarea>
-        <p class="fw-hint" id="feedback-counter">0 / 1500 Zeichen</p>
+        <p class="fw-hint" id="feedback-counter" aria-live="polite">0 / 1500 Zeichen</p>
       </div>
-      <p class="fw-hint" id="feedback-error" style="display:none;color:var(--red)"></p>
+      <p class="fw-hint" id="feedback-error" role="alert" style="display:none;color:var(--red)"></p>
 
       <div class="fw-modal-actions">
         <button type="button" class="fw-btn-secondary" id="feedback-cancel">Abbrechen</button>
@@ -510,17 +697,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
-  <script type="module">
-    // pdf.js 4.x+ liefert nur noch ES-Module aus (kein klassisches <script src> mehr
-    // möglich) — dieser kleine Wrapper macht die Bibliothek trotzdem als globales
-    // "pdfjsLib" verfügbar, damit app.js unverändert darauf zugreifen kann.
-    // Der Worker-Pfad wird HIER gesetzt: Module laufen erst nach app.js,
-    // dort wäre pdfjsLib beim Start noch nicht vorhanden.
-    import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.9.155/build/pdf.min.mjs";
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.9.155/build/pdf.worker.min.mjs";
-    window.pdfjsLib = pdfjsLib;
-    window.dispatchEvent(new Event("pdfjs-ready"));
-  </script>
+  <!-- pdf.js (ES-Modul) lädt app.js bei Bedarf selbst nach, siehe ensurePdfjs() -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script src="app.js"></script>
 </body>

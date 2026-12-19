@@ -229,29 +229,37 @@ Typ-Whitelist gegen XSS beim Backup-Import, 600.000 PBKDF2-Runden,
   anhand der echten Datei-Signatur (Magic Bytes: PNG/JPEG/GIF/WEBP)
   geprüft statt nur anhand des behaupteten Datei-Präfixes.
 
-**Noch offen (bewusst nicht automatisch eingebaut):** Eine
-Content-Security-Policy wäre ein sinnvoller nächster Schritt, braucht
-aber sorgfältiges Testen — insbesondere `worker-src` muss die
-CDN-Domain enthalten, sonst bleibt die Texterkennung (Tesseract.js)
-lautlos hängen. Vorschlag für die `<meta>`-Zeile in `index.html`:
+**Content-Security-Policy (seit Web 2026-12-19a eingebaut):** `index.html`
+(Root, `android-web/`, `ios-web/`) setzt per `<meta>` eine CSP:
 
-```html
-<meta http-equiv="Content-Security-Policy" content="
-  default-src 'self';
-  script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net;
-  worker-src 'self' blob: https://cdn.jsdelivr.net;
-  connect-src 'self' https://cdn.jsdelivr.net;
-  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-  font-src https://fonts.gstatic.com;
-  img-src 'self' data:;
-  frame-src 'self' data:;
-  object-src 'none';
-  base-uri 'self';
-">
+```
+default-src 'self';
+script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net;
+worker-src 'self' blob: https://cdn.jsdelivr.net;
+connect-src 'self' https://cdn.jsdelivr.net;
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+font-src 'self' https://fonts.gstatic.com;
+img-src 'self' data: blob:;
+frame-src 'self' data: blob:;
+media-src 'none'; object-src 'none';
+base-uri 'self'; form-action 'self'; manifest-src 'self'
 ```
 
-Vor dem Einbau unbedingt im Staging-Repo den kompletten Foto-/PDF-Scan
-einmal durchtesten.
+Damit das ohne `'unsafe-inline'` bei Skripten funktioniert:
+
+- Das frühe Barrierefreiheits-Skript aus dem `<head>` steckt jetzt in
+  `i18n.js` (wird als normale Datei geladen).
+- Das Inline-Modul für pdf.js wurde entfernt; `app.js` lädt pdf.js erst bei
+  Bedarf per `import()` (schnellerer Start, gleiche gepatchte Version 4.9.155).
+- pdf.js läuft mit `isEvalSupported: false`.
+- Tesseract.js 5 lädt die deutschen Sprachdaten von `cdn.jsdelivr.net`
+  (`@tesseract.js-data/deu`), deshalb ist kein weiterer Host nötig.
+
+Getestet (Playwright, Chromium) für alle drei Varianten: Foto- und PDF-Scan,
+Zugangsdaten-Tresor, Backup/Import, Kündigungs-PDF und Sprachwechsel – ohne
+eine einzige CSP-Verletzung. **Wer neue externe Quellen einbindet, muss die
+CSP in allen drei `index.html` erweitern**, sonst blockiert der Browser sie
+still.
 
 Die App wurde auf typische Web-Schwachstellen geprüft. Behoben:
 
@@ -394,6 +402,34 @@ Bei allen vier Kategorien kann optional ein Betrag in € hinterlegt werden
 (z. B. Rückerstattung, Bußgeld oder Rechnungssumme) — er erscheint dann
 zusätzlich in der Übersicht.
 
+## Sprache / Language (Deutsch & Englisch)
+
+Seit Web 2026-12-19a lässt sich die App auf Englisch umstellen:
+**Menü ☰ → 🌐 Sprache / Language** mit den Optionen *Automatisch
+(Gerätesprache)*, *Deutsch* und *English*. Ohne eigene Wahl folgt die App der
+Gerätesprache (Deutsch bei `de-*`, sonst Englisch).
+
+- Datum, Beträge und Prozent werden im englischen Modus im britischen Format
+  angezeigt (z. B. `15 Jan 2027`, `€119.00`). Beträge dürfen beim Eingeben
+  dann mit Punkt als Dezimaltrenner eingegeben werden.
+- **Kündigungs- und Einspruchsschreiben bleiben immer deutsch**, da sie an
+  deutsche Anbieter gehen. Datenschutz, Impressum und Support-Seite sind
+  ebenfalls weiterhin nur deutsch.
+- Die Wahl wird in `localStorage` (`fw_lang`) gespeichert; beim Umschalten
+  lädt die App einmal neu.
+
+**Technik:** Alle Texte stehen im Code weiterhin auf Deutsch und laufen durch
+`tr("Deutscher Text", {platzhalter})`. `i18n.js` enthält das Wörterbuch
+Deutsch → Englisch und übersetzt außerdem die festen Texte in `index.html`
+beim Start. Fehlt ein Eintrag, erscheint einfach der deutsche Text – es geht
+nichts kaputt. Neue Texte: im Code mit `tr("…")` umschließen und die
+englische Fassung in `i18n.js` im `EN`-Objekt ergänzen. Fehlt `i18n.js`
+komplett (z. B. vergessen beim Kopieren), läuft die App normal auf Deutsch.
+
+**Wichtig für die Builds:** `i18n.js` muss überall mitkopiert werden. In
+`codemagic.yaml` (Android) ist das erledigt; der iOS-Workflow im Live-Repo
+muss die Datei ebenfalls nach `www/` kopieren.
+
 ## Rechtlicher Hinweis zur Fristberechnung
 
 Die 14-Tage-Widerrufsfrist wird ab dem eingetragenen Erhalt-Datum berechnet
@@ -409,6 +445,7 @@ oder Sonderfällen wie digitalen Inhalten).
 - `index.html` — App-Grundgerüst
 - `styles.css` — Design (Postbuch-/Stempel-Optik)
 - `app.js` — komplette App-Logik (Fristenberechnung, Speicherung, UI)
+- `i18n.js` — Sprachauswahl & englisches Wörterbuch (plus frühes Barrierefreiheits-Setup)
 - `manifest.json` — macht die Seite installierbar
 - `sw.js` — Service Worker (Offline-Cache + Best-Effort-Hintergrundprüfung)
 - `icons/` — App-Icons (192px, 512px, maskable)

@@ -1,5 +1,18 @@
 "use strict";
 
+/* ---------- Sprache (Deutsch / Englisch) ----------
+   Wörterbuch und Sprachwahl stecken in i18n.js (wird im <head> geladen).
+   tr("Deutscher Text", { platzhalter }) liefert den Text in der gewählten
+   Sprache. Fehlt i18n.js (z. B. alter Build), bleibt alles deutsch. */
+const tr = typeof window.fwT === "function"
+  ? window.fwT
+  : (s, p) => (p ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m)) : String(s));
+const FW_LANG = window.FW_LANG === "en" ? "en" : "de";
+const FW_LOCALE = FW_LANG === "en" ? "en-GB" : "de-DE";
+// Statische Texte aus index.html übersetzen – VOR allem anderen, weil
+// hideLeadingEmoji() & Co. die Textknoten später umbauen.
+try { if (typeof window.fwTranslateDom === "function") window.fwTranslateDom(document); } catch (e) { console.warn("Übersetzung:", e); }
+
 /* ---------- Pro-Status & In-App-Kauf ----------
    Diese Version wird für die iOS-App gebaut (Codemagic kopiert den Ordner
    ios-web/ über die Web-Dateien). Gekauft wird über Apples StoreKit 2 mit
@@ -10,8 +23,8 @@
    iOS-Plugin), ist das Gating aus: dann sind alle Pro-Funktionen frei,
    genau wie bisher. */
 const PRO_PRODUCTS = {
-  yearly: { id: "fristenwaechter_pro_yearly", fallbackPrice: "9,99 € / Jahr", unit: "Jahr" },
-  monthly: { id: "fristenwaechter_pro_monthly", fallbackPrice: "0,99 € / Monat", unit: "Monat" },
+  yearly: { id: "fristenwaechter_pro_yearly", fallbackPrice: tr("9,99 € / Jahr"), unit: tr("Jahr") },
+  monthly: { id: "fristenwaechter_pro_monthly", fallbackPrice: tr("0,99 € / Monat"), unit: tr("Monat") },
 };
 const PRO_PRODUCT_IDS = Object.values(PRO_PRODUCTS).map((p) => p.id);
 const PRO_CACHE_KEY = "fw_pro_cache";
@@ -21,7 +34,7 @@ const IMPRINT_URL = "https://echoreachai.github.io/fristenwaechter/impressum.htm
 
 // Stand der iOS-Webdateien — steht unten im Menü, damit man in TestFlight
 // sofort sieht, ob der neue Build läuft.
-const APP_WEB_VERSION = "2026-11-04b";
+const APP_WEB_VERSION = "2026-12-19a";
 
 // In der iOS-App stellt die Capacitor-Bridge nur window.Capacitor.nativePromise
 // bereit. Capacitor.registerPlugin() gibt es dort NICHT — das kommt aus dem
@@ -149,9 +162,9 @@ async function deliverFile(blob, filename, title) {
 function fileErrorMessage(err) {
   const msg = String((err && err.message) || err || "");
   if (/not implemented|unimplemented|not available/i.test(msg)) {
-    return "Diese App-Version kann noch keine Dateien teilen. Bitte installiere das neueste Update.";
+    return tr("Diese App-Version kann noch keine Dateien teilen. Bitte installiere das neueste Update.");
   }
-  return "Die Datei konnte nicht geteilt werden. Bitte versuche es erneut.";
+  return tr("Die Datei konnte nicht geteilt werden. Bitte versuche es erneut.");
 }
 function hasProAccess() {
   return !proGatingEnabled() || isPro();
@@ -220,6 +233,10 @@ function daysUntil(iso) {
   return Math.round((target - today) / 86400000);
 }
 function formatDate(iso) {
+  return parseISO(iso).toLocaleDateString(FW_LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+// Für deutsche Schreiben (Kündigung/Einspruch) immer TT.MM.JJJJ
+function formatDateDe(iso) {
   return parseISO(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
@@ -253,9 +270,9 @@ function isPdfFile(file) {
   return (!file.type || file.type === "application/octet-stream") && /\.pdf$/i.test(file.name || "");
 }
 
-// pdf.js wird als ES-Modul geladen und ist erst NACH app.js verfügbar.
-// Hier wird darauf gewartet (bzw. notfalls selbst nachgeladen) und der
-// Worker-Pfad sicher gesetzt.
+// pdf.js gibt es nur als ES-Modul. Früher lud ein Inline-<script type="module">
+// in index.html es beim Start; wegen der Content-Security-Policy (keine
+// Inline-Skripte) wird es jetzt erst beim ersten PDF hier nachgeladen.
 let pdfjsPromise = null;
 function ensurePdfjs() {
   if (window.pdfjsLib) {
@@ -263,14 +280,7 @@ function ensurePdfjs() {
     return Promise.resolve(window.pdfjsLib);
   }
   if (!pdfjsPromise) {
-    pdfjsPromise = new Promise((resolve, reject) => {
-      const onReady = () => { clearTimeout(timer); resolve(window.pdfjsLib); };
-      window.addEventListener("pdfjs-ready", onReady, { once: true });
-      const timer = setTimeout(() => {
-        window.removeEventListener("pdfjs-ready", onReady);
-        import(PDFJS_URL).then((lib) => { window.pdfjsLib = lib; resolve(lib); }, reject);
-      }, 4000);
-    }).then((lib) => {
+    pdfjsPromise = import(PDFJS_URL).then((lib) => { window.pdfjsLib = lib; return lib; }).then((lib) => {
       if (!lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
       return lib;
     });
@@ -286,7 +296,8 @@ function ensurePdfjs() {
 async function extractTextFromPdf(file) {
   const pdfjsLib = await ensurePdfjs();
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  // isEvalSupported: false -> pdf.js nutzt kein eval/new Function (CSP, Sicherheit)
+  const pdf = await pdfjsLib.getDocument({ data: buffer, isEvalSupported: false }).promise;
   const maxPages = Math.min(pdf.numPages, 3);
   let text = "";
   let firstPageLines = [];
@@ -477,6 +488,8 @@ function parseBetragInput(raw) {
   const lastComma = s.lastIndexOf(","), lastDot = s.lastIndexOf(".");
   if (lastComma > -1 && lastDot > -1) {
     s = lastComma > lastDot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastComma > -1 && FW_LANG === "en" && /^\d{1,3}(,\d{3})+$/.test(s)) {
+    s = s.replace(/,/g, ""); // englische Tausendertrennung: 10,000
   } else if (lastComma > -1) {
     const parts = s.split(",");
     s = parts.length > 2 ? parts.slice(0, -1).join("") + "." + parts[parts.length - 1] : s.replace(",", ".");
@@ -487,7 +500,8 @@ function parseBetragInput(raw) {
   return Math.round(parseFloat(s) * 100) / 100;
 }
 function formatBetragInput(num) {
-  return Number(num).toFixed(2).replace(".", ",");
+  const s = Number(num).toFixed(2);
+  return FW_LANG === "en" ? s : s.replace(".", ",");
 }
 
 function parseGermanNumber(str) {
@@ -1131,39 +1145,46 @@ function statusOf(entry) {
   return "sicher";
 }
 const STATUS_META = {
-  dringend: { label: "Dringend", color: "var(--red)" },
-  bald: { label: "Bald fällig", color: "var(--amber)" },
-  sicher: { label: "Sicher", color: "var(--green)" },
-  abgelaufen: { label: "Abgelaufen", color: "var(--slate)" },
-  erledigt: { label: "Erledigt", color: "var(--slate)" },
+  dringend: { label: tr("Dringend"), color: "var(--red)" },
+  bald: { label: tr("Bald fällig"), color: "var(--amber-ink)" },
+  sicher: { label: tr("Sicher"), color: "var(--green)" },
+  abgelaufen: { label: tr("Abgelaufen"), color: "var(--slate)" },
+  erledigt: { label: tr("Erledigt"), color: "var(--slate)" },
 };
 const TYPE_META = {
-  retoure: { label: "Widerruf / Retoure" },
-  abo: { label: "Abo-Kündigung" },
-  strafzettel: { label: "Strafzettel" },
-  rechnung: { label: "Offene Rechnung" },
-  sonstiges: { label: "Sonstiges" },
-  garantie: { label: "Garantie" },
-  versicherung: { label: "Versicherung" },
-  festgeld: { label: "Festgeld" },
+  retoure: { label: tr("Widerruf / Retoure") },
+  abo: { label: tr("Abo-Kündigung") },
+  strafzettel: { label: tr("Strafzettel") },
+  rechnung: { label: tr("Offene Rechnung") },
+  sonstiges: { label: tr("Sonstiges") },
+  garantie: { label: tr("Garantie") },
+  versicherung: { label: tr("Versicherung") },
+  festgeld: { label: tr("Festgeld") },
 };
 const VERS_ART_LABELS = {
+  kfz: tr("Kfz-Versicherung"), haftpflicht: tr("Privathaftpflicht"), hausrat: tr("Hausrat"), wohngebaeude: tr("Wohngebäude"),
+  rechtsschutz: tr("Rechtsschutz"), unfall: tr("Unfallversicherung"), bu: tr("Berufsunfähigkeit"), risikoleben: tr("Risikolebensversicherung"),
+  zahnzusatz: tr("Zahnzusatz"), krankenzusatz: tr("Krankenzusatz"), reise: tr("Reiseversicherung"), tier: tr("Tierversicherung"),
+  handy: tr("Handy-/Elektronikversicherung"), sonstige: tr("Versicherung"),
+};
+// Deutsche Bezeichnungen fürs Kündigungsschreiben (unabhängig von der App-Sprache)
+const VERS_ART_LABELS_DE = {
   kfz: "Kfz-Versicherung", haftpflicht: "Privathaftpflicht", hausrat: "Hausrat", wohngebaeude: "Wohngebäude",
   rechtsschutz: "Rechtsschutz", unfall: "Unfallversicherung", bu: "Berufsunfähigkeit", risikoleben: "Risikolebensversicherung",
   zahnzusatz: "Zahnzusatz", krankenzusatz: "Krankenzusatz", reise: "Reiseversicherung", tier: "Tierversicherung",
   handy: "Handy-/Elektronikversicherung", sonstige: "Versicherung",
 };
 const ZAHLWEISE_META = {
-  monatlich: { label: "monatlich", proJahr: 12 },
-  vierteljaehrlich: { label: "vierteljährlich", proJahr: 4 },
-  halbjaehrlich: { label: "halbjährlich", proJahr: 2 },
-  jaehrlich: { label: "jährlich", proJahr: 1 },
+  monatlich: { label: tr("monatlich"), proJahr: 12 },
+  vierteljaehrlich: { label: tr("vierteljährlich"), proJahr: 4 },
+  halbjaehrlich: { label: tr("halbjährlich"), proJahr: 2 },
+  jaehrlich: { label: tr("jährlich"), proJahr: 1 },
 };
 // Kategorien, die nur mit Pro angelegt werden können. Bestehende Einträge
 // bleiben auch nach Ablauf von Pro sichtbar und nutzbar (keine Daten weg).
 const PRO_TYPES = ["versicherung", "festgeld"];
 function isProType(type) { return PRO_TYPES.includes(type); }
-const PRO_TYPE_REASON = "Versicherungen und Festgeldkonten sind eine Pro-Funktion.";
+const PRO_TYPE_REASON = tr("Versicherungen und Festgeldkonten sind eine Pro-Funktion.");
 function updateTypeLocks() {
   const locked = !hasProAccess();
   typeOpts.forEach((o) => o.classList.toggle("is-locked", locked && isProType(o.dataset.type)));
@@ -1190,7 +1211,7 @@ function computeFestgeldZinsen(betrag, zinsProzent, beginnISO, faelligISO) {
   return Math.round(b * z / 100 * tage / 365 * 100) / 100;
 }
 function formatProzent(v) {
-  return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 3 }) + " %";
+  return Number(v).toLocaleString(FW_LOCALE, { maximumFractionDigits: 3 }) + " %";
 }
 
 // Sicherheit: Einträge aus einer importierten Backup-Datei kommen von
@@ -1243,11 +1264,14 @@ function sanitizeImportedEntry(raw) {
     beleg,
     status: raw.status === "erledigt" ? "erledigt" : "aktiv",
     createdAt: str(raw.createdAt, 40) || new Date().toISOString(),
+    // Nur vorübergehend: wird beim Import sofort mit dem Geräteschlüssel
+    // verschlüsselt (und nur aus passwortgeschützten Backups übernommen).
+    _zugangKlartext: type === "abo" && raw.zugangKlartext && typeof raw.zugangKlartext === "object" ? cleanZugang(raw.zugangKlartext) : null,
   };
 }
 
 function formatEuro(amount) {
-  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(amount);
+  return new Intl.NumberFormat(FW_LOCALE, { style: "currency", currency: "EUR" }).format(amount);
 }
 
 /* ---------- Speicherung (localStorage) ---------- */
@@ -1267,7 +1291,7 @@ function saveEntries(entries) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     return true;
   } catch (e) {
-    showError("Speichern fehlgeschlagen (evtl. Speicher voll). Alte Belege ggf. löschen.");
+    showError(tr("Speichern fehlgeschlagen (evtl. Speicher voll). Alte Belege ggf. löschen."));
     return false;
   }
 }
@@ -1490,13 +1514,15 @@ function render() {
   if (advanceSeries()) saveEntries(entries);
 
   const year = new Date().getFullYear();
-  statSavingsLabel.textContent = `💶 Gespart ${year}`;
+  statSavingsLabel.textContent = tr("💶 Gespart {year}", { year });
   if (hasProAccess()) {
     statSavings.textContent = formatEuro(computeSavingsThisYear());
     statSavingsBtn.classList.remove("is-locked");
+    statSavingsBtn.setAttribute("aria-label", tr("Gespart {year}: {amount}", { year, amount: statSavings.textContent }));
   } else {
     statSavings.textContent = "🔒";
     statSavingsBtn.classList.add("is-locked");
+    statSavingsBtn.setAttribute("aria-label", tr("Gespart {year} – Pro-Funktion, gesperrt", { year }));
   }
 
   // Garantien laufen als eigener Bereich (Garantie-Archiv) getrennt von
@@ -1516,8 +1542,12 @@ function render() {
 
   const activeGarantien = garantieEntries.filter((e) => e.status !== "erledigt");
   const garantienBaldFaellig = activeGarantien.some((e) => ["dringend", "bald", "abgelaufen"].includes(statusOf(e)));
-  statGarantie.textContent = activeGarantien.length;
-  statGarantie.style.color = garantienBaldFaellig ? "var(--amber)" : "var(--ink)";
+  // Nicht nur über die Farbe: bald ablaufende Garantien bekommen ein „!“
+  statGarantie.textContent = garantienBaldFaellig ? `${activeGarantien.length}!` : String(activeGarantien.length);
+  statGarantie.style.color = garantienBaldFaellig ? "var(--amber-ink)" : "var(--ink)";
+  $("#stat-garantie-btn").setAttribute("aria-label",
+    tr(activeGarantien.length === 1 ? "Garantie-Archiv: {n} Garantie" : "Garantie-Archiv: {n} Garantien", { n: activeGarantien.length }) +
+    (garantienBaldFaellig ? tr(", davon mindestens eine läuft bald ab") : ""));
 
   const query = searchQuery.trim().toLowerCase();
   let visible = fristEntries.filter((e) => {
@@ -1537,12 +1567,12 @@ function render() {
   if (visible.length === 0) {
     listEl.innerHTML = fristEntries.length === 0
       ? `<div class="fw-empty">
-          <div class="fw-empty-title">Noch nichts eingetragen</div>
-          <p>Trage eine Bestellung oder ein Abo ein — die Frist wird automatisch berechnet.</p>
+          <div class="fw-empty-title">${tr("Noch nichts eingetragen")}</div>
+          <p>${tr("Trage eine Bestellung oder ein Abo ein — die Frist wird automatisch berechnet.")}</p>
         </div>`
       : `<div class="fw-empty">
-          <div class="fw-empty-title">Keine Treffer</div>
-          <p>Keine Einträge passen zur aktuellen Suche/Filterung.</p>
+          <div class="fw-empty-title">${tr("Keine Treffer")}</div>
+          <p>${tr("Keine Einträge passen zur aktuellen Suche/Filterung.")}</p>
         </div>`;
     return;
   }
@@ -1553,14 +1583,15 @@ function render() {
 function stampSVG(status, dleft) {
   const meta = STATUS_META[status];
   let big = "", small = "";
-  if (status === "erledigt") { big = "OK"; small = "ERLEDIGT"; }
-  else if (status === "abgelaufen") { big = String(Math.abs(dleft)); small = "TAGE ÜBERFÄLLIG"; }
+  if (status === "erledigt") { big = "OK"; small = tr("ERLEDIGT"); }
+  else if (status === "abgelaufen") { big = String(Math.abs(dleft)); small = tr("TAGE ÜBERFÄLLIG"); }
   else if (dleft > 365) {
     // Lange Laufzeiten (v. a. Garantien) in Monaten, damit die Zahl in den Stempel passt.
     const months = Math.floor(dleft / 30.44);
-    big = String(months); small = "MONATE ÜBRIG";
+    big = String(months); small = tr("MONATE ÜBRIG");
   }
-  else { big = String(dleft); small = dleft === 1 ? "TAG ÜBRIG" : "TAGE ÜBRIG"; }
+  else if (dleft === 0) { big = "0"; small = tr("HEUTE FÄLLIG"); }
+  else { big = String(dleft); small = dleft === 1 ? tr("TAG ÜBRIG") : tr("TAGE ÜBRIG"); }
   const fontSize = big.length > 3 ? 16 : big.length > 2 ? 20 : 26;
   return `
   <svg viewBox="0 0 100 100" width="70" height="70" class="fw-stamp" aria-hidden="true">
@@ -1573,42 +1604,52 @@ function stampSVG(status, dleft) {
   </svg>`;
 }
 
+// Klartext für Screenreader (der Stempel selbst ist nur Grafik)
+function srStatusText(status, dleft) {
+  if (status === "erledigt") return tr("erledigt.");
+  if (status === "abgelaufen") return tr(Math.abs(dleft) === 1 ? "abgelaufen, seit {n} Tag überfällig." : "abgelaufen, seit {n} Tagen überfällig.", { n: Math.abs(dleft) });
+  const label = STATUS_META[status] ? STATUS_META[status].label : "";
+  if (dleft === 0) return tr("{label}, heute fällig.", { label });
+  if (dleft === 1) return tr("{label}, noch 1 Tag.", { label });
+  return tr("{label}, noch {n} Tage.", { label, n: dleft });
+}
+
 function metaLine(entry) {
   let base;
-  if (entry.type === "retoure") base = `Erhalten: ${formatDate(entry.erhalten)} · Fristende: ${formatDate(entry.deadline)}`;
+  if (entry.type === "retoure") base = tr("Erhalten: {a} · Fristende: {b}", { a: formatDate(entry.erhalten), b: formatDate(entry.deadline) });
   else if (entry.type === "abo") {
-    const intervallLabel = { monatlich: "monatlich", jaehrlich: "jährlich", einmalig: "einmalig" }[entry.intervall];
-    base = `Frist/Stichtag: ${formatDate(entry.deadline)}${intervallLabel ? ` · ${intervallLabel}` : ""}${entry.serie ? " · 🔁 Serie" : ""}`;
+    const intervallLabel = { monatlich: tr("monatlich"), jaehrlich: tr("jährlich"), einmalig: tr("einmalig") }[entry.intervall];
+    base = `${tr("Frist/Stichtag: {d}", { d: formatDate(entry.deadline) })}${intervallLabel ? ` · ${intervallLabel}` : ""}${entry.serie ? tr(" · 🔁 Serie") : ""}${entry.zugang ? tr(" · 🔑 Login gespeichert") : ""}`;
   }
-  else if (entry.type === "strafzettel") base = `Zahlungs-/Einspruchsfrist: ${formatDate(entry.deadline)}`;
-  else if (entry.type === "rechnung") base = `Fällig am: ${formatDate(entry.deadline)}`;
-  else if (entry.type === "sonstiges") base = `Frist/Stichtag: ${formatDate(entry.deadline)}`;
-  else if (entry.type === "garantie") base = `${entry.kaufdatum ? `Gekauft: ${formatDate(entry.kaufdatum)} · ` : ""}Garantie bis: ${formatDate(entry.deadline)}`;
+  else if (entry.type === "strafzettel") base = tr("Zahlungs-/Einspruchsfrist: {d}", { d: formatDate(entry.deadline) });
+  else if (entry.type === "rechnung") base = tr("Fällig am: {d}", { d: formatDate(entry.deadline) });
+  else if (entry.type === "sonstiges") base = tr("Frist/Stichtag: {d}", { d: formatDate(entry.deadline) });
+  else if (entry.type === "garantie") base = `${entry.kaufdatum ? tr("Gekauft: {d}", { d: formatDate(entry.kaufdatum) }) + " · " : ""}${tr("Garantie bis: {d}", { d: formatDate(entry.deadline) })}`;
   else if (entry.type === "versicherung") {
     const parts = [];
     if (entry.versArt && VERS_ART_LABELS[entry.versArt]) parts.push(VERS_ART_LABELS[entry.versArt]);
-    if (entry.ablauf) parts.push(`Ablauf: ${formatDate(entry.ablauf)}`);
-    parts.push(entry.fristMonate ? `Kündigen bis: ${formatDate(entry.deadline)}` : `Stichtag: ${formatDate(entry.deadline)}`);
+    if (entry.ablauf) parts.push(tr("Ablauf: {d}", { d: formatDate(entry.ablauf) }));
+    parts.push(entry.fristMonate ? tr("Kündigen bis: {d}", { d: formatDate(entry.deadline) }) : tr("Stichtag: {d}", { d: formatDate(entry.deadline) }));
     const zw = ZAHLWEISE_META[entry.zahlweise];
     if (zw) {
       const betrag = Number(entry.betrag);
-      parts.push(betrag && zw.proJahr > 1 ? `Beitrag ${zw.label} (${formatEuro(betrag * zw.proJahr)}/Jahr)` : `Beitrag ${zw.label}`);
+      parts.push(betrag && zw.proJahr > 1 ? tr("Beitrag {zw} ({amount}/Jahr)", { zw: zw.label, amount: formatEuro(betrag * zw.proJahr) }) : tr("Beitrag {zw}", { zw: zw.label }));
     }
-    if (entry.serie) parts.push("🔁 jährlich");
+    if (entry.serie) parts.push(tr("🔁 jährlich"));
     base = parts.join(" · ");
   }
   else if (entry.type === "festgeld") {
     const faellig = entry.ablauf || entry.deadline;
-    const parts = [`Fällig: ${formatDate(faellig)}`];
-    if (entry.zins) parts.push(`${formatProzent(entry.zins)} p. a.`);
+    const parts = [tr("Fällig: {d}", { d: formatDate(faellig) })];
+    if (entry.zins) parts.push(tr("{p} p. a.", { p: formatProzent(entry.zins) }));
     const zinsen = computeFestgeldZinsen(entry.betrag, entry.zins, entry.beginn, faellig);
-    if (zinsen) parts.push(`Zinsen ca. ${formatEuro(zinsen)}`);
-    if (entry.vorlaufTage) parts.push(`Erinnerung: ${formatDate(entry.deadline)}`);
+    if (zinsen) parts.push(tr("Zinsen ca. {amount}", { amount: formatEuro(zinsen) }));
+    if (entry.vorlaufTage) parts.push(tr("Erinnerung: {d}", { d: formatDate(entry.deadline) }));
     base = parts.join(" · ");
   }
-  else base = `Fristende: ${formatDate(entry.deadline)}`;
+  else base = tr("Fristende: {d}", { d: formatDate(entry.deadline) });
   if (entry.referenz) {
-    base += ` · Ref.: ${entry.referenz}`;
+    base += ` · ${tr("Ref.:")} ${entry.referenz}`;
   }
   return base;
 }
@@ -1621,37 +1662,45 @@ function renderCard(entry) {
   // Sicherheit: entry.type kommt bei importierten Backups potenziell von
   // außen. Nie den Rohwert ins HTML einsetzen — nur über die feste
   // TYPE_META-Liste auflösen, sonst neutralen Text anzeigen.
-  const typeLabel = TYPE_META[entry.type] ? TYPE_META[entry.type].label : "Eintrag";
+  const typeLabel = TYPE_META[entry.type] ? TYPE_META[entry.type].label : tr("Eintrag");
 
   const card = document.createElement("div");
   card.className = `fw-card ${isErledigt ? "is-erledigt" : ""}`;
+  card.setAttribute("role", "listitem");
   card.innerHTML = `
     ${stampSVG(status, dleft)}
     <div class="fw-card-body">
-      <div class="fw-card-top">
+      <span class="fw-sr-only fw-sr-status"></span>
+      <div class="fw-card-top" aria-hidden="true">
         <span class="fw-type-badge"></span>
         <span class="fw-type-badge" style="color:${meta.color};border-color:${meta.color}">${meta.label}</span>
       </div>
       <div class="fw-title-row">
-        <p class="fw-produkt ${isErledigt ? "strike" : ""}"></p>
+        <p class="fw-produkt ${isErledigt ? "strike" : ""}" role="heading" aria-level="2"></p>
         ${entry.betrag !== null && entry.betrag !== undefined && entry.betrag !== "" ? `<p class="fw-amount"></p>` : ""}
       </div>
       <p class="fw-meta"></p>
       ${entry.notiz ? `<p class="fw-notiz"></p>` : ""}
       ${entry.type === "rechnung" && entry.iban ? `<p class="fw-notiz" id="iban-line" style="font-family:var(--font-mono)"></p>` : ""}
       <div class="fw-actions">
-        <button class="fw-action" data-action="toggle">${isErledigt ? "Wieder aktivieren" : "Als erledigt markieren"}</button>
-        ${entry.beleg ? `<button class="fw-action" data-action="view">Beleg ansehen</button>` : ""}
-        ${entry.type === "abo" || entry.type === "versicherung" ? `<button class="fw-action" data-action="letter">Kündigung erstellen</button>` : ""}
-        ${entry.type === "abo" || entry.type === "versicherung" ? `<button class="fw-action" data-action="compare">Alternativen vergleichen</button>` : ""}
-        ${entry.type === "festgeld" ? `<button class="fw-action" data-action="compare">Zinsen vergleichen</button>` : ""}
-        ${entry.type === "strafzettel" ? `<button class="fw-action" data-action="letter">Einspruch erstellen</button>` : ""}
-        ${entry.type === "rechnung" && entry.iban ? `<button class="fw-action" data-action="copy-iban">IBAN kopieren</button>` : ""}
-        <button class="fw-action danger" data-action="delete">Löschen</button>
+        <button class="fw-action" data-action="toggle">${isErledigt ? tr("Wieder aktivieren") : tr("Als erledigt markieren")}</button>
+        ${entry.beleg ? `<button class="fw-action" data-action="view">${tr("Beleg ansehen")}</button>` : ""}
+        ${entry.type === "abo" ? `<button class="fw-action" data-action="zugang">${entry.zugang ? tr("🔑 Zugangsdaten") : tr("🔑 Zugang hinzufügen")}</button>` : ""}
+        ${entry.type === "abo" || entry.type === "versicherung" ? `<button class="fw-action" data-action="letter">${tr("Kündigung erstellen")}</button>` : ""}
+        ${entry.type === "abo" || entry.type === "versicherung" ? `<button class="fw-action" data-action="compare">${tr("Alternativen vergleichen")}</button>` : ""}
+        ${entry.type === "festgeld" ? `<button class="fw-action" data-action="compare">${tr("Zinsen vergleichen")}</button>` : ""}
+        ${entry.type === "strafzettel" ? `<button class="fw-action" data-action="letter">${tr("Einspruch erstellen")}</button>` : ""}
+        ${entry.type === "rechnung" && entry.iban ? `<button class="fw-action" data-action="copy-iban">${tr("IBAN kopieren")}</button>` : ""}
+        <button class="fw-action danger" data-action="delete">${tr("Löschen")}</button>
       </div>
     </div>
   `;
   card.querySelector(".fw-type-badge").textContent = typeLabel;
+  card.querySelector(".fw-sr-status").textContent = `${typeLabel}, ${srStatusText(status, dleft)}`;
+  // Buttons mit Eintragsnamen, damit „Löschen“ & Co. im Screenreader eindeutig sind
+  card.querySelectorAll(".fw-action").forEach((b) => b.setAttribute("aria-label", `${b.textContent.replace(/^[^\p{L}\p{N}]+/u, "")}: ${entry.produkt}`));
+  const zugangBtn = card.querySelector('[data-action="zugang"]');
+  if (zugangBtn) zugangBtn.addEventListener("click", () => openZugangDialog(entry.id));
   // Texte per textContent setzen (XSS-sicher bei Nutzereingaben)
   card.querySelector(".fw-produkt").textContent = entry.produkt;
   const amountEl = card.querySelector(".fw-amount");
@@ -1667,7 +1716,7 @@ function renderCard(entry) {
     if (entry.status === "erledigt") {
       // Wieder aktivieren erhöht die Zahl offener Einträge -> Limit beachten
       if (!hasProAccess() && countOpenEntries() >= FREE_ENTRY_LIMIT) {
-        openProPaywall(`Die Gratis-Version erlaubt ${FREE_ENTRY_LIMIT} offene Einträge.`);
+        openProPaywall(tr("Die Gratis-Version erlaubt {n} offene Einträge.", { n: FREE_ENTRY_LIMIT }));
         return;
       }
       entry.status = "aktiv";
@@ -1687,7 +1736,7 @@ function renderCard(entry) {
       generateLetterPdf(entry);
     } catch (err) {
       console.error("Schreiben fehlgeschlagen:", err);
-      window.alert("Das Schreiben konnte nicht erstellt werden.\n\n(" + String((err && err.message) || err).slice(0, 120) + ")");
+      window.alert(tr("Das Schreiben konnte nicht erstellt werden.") + "\n\n(" + String((err && err.message) || err).slice(0, 120) + ")");
     }
   });
   const compareBtn = card.querySelector('[data-action="compare"]');
@@ -1697,15 +1746,15 @@ function renderCard(entry) {
     copyIbanBtn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(entry.iban.replace(/\s+/g, ""));
-        copyIbanBtn.textContent = "Kopiert ✓";
-        setTimeout(() => { copyIbanBtn.textContent = "IBAN kopieren"; }, 1500);
+        copyIbanBtn.textContent = tr("Kopiert ✓");
+        setTimeout(() => { copyIbanBtn.textContent = tr("IBAN kopieren"); }, 1500);
       } catch (e) {
         window.alert(entry.iban);
       }
     });
   }
   card.querySelector('[data-action="delete"]').addEventListener("click", () => {
-    if (!confirm(`"${entry.produkt}" wirklich löschen?`)) return;
+    if (!confirm(tr("\"{name}\" wirklich löschen?", { name: entry.produkt }))) return;
     entries = entries.filter((e) => e.id !== entry.id);
     saveEntries(entries);
     render();
@@ -1769,9 +1818,9 @@ const labelPreview = $("#label-preview");
 let versFristTouched = false;
 // Feldbeschriftungen, die je nach Kategorie wechseln
 const TYPE_FORM_TEXTS = {
-  default: { produkt: "Produkt / Anbieter", produktPh: "z. B. Winterjacke, Zalando", betrag: "Betrag in € (optional)", betragPh: "z. B. 49,90", preview: "Berechnetes Fristende", notizPh: "z. B. Bestellnummer, Rücksendegrund …" },
-  versicherung: { produkt: "Versicherer / Tarif", produktPh: "z. B. HUK-COBURG Kfz", betrag: "Beitrag in € pro Zahlung (optional)", betragPh: "z. B. 39,90", preview: "Kündigung spätestens bis", notizPh: "z. B. Kennzeichen, Selbstbeteiligung, Ansprechpartner …" },
-  festgeld: { produkt: "Bank / Anlage", produktPh: "z. B. Consorsbank Festgeld 12 Monate", betrag: "Anlagebetrag in € (optional)", betragPh: "z. B. 10.000", preview: "Erinnerung am", notizPh: "z. B. Referenzkonto, was danach mit dem Geld passieren soll …" },
+  default: { produkt: tr("Produkt / Anbieter"), produktPh: tr("z. B. Winterjacke, Zalando"), betrag: tr("Betrag in € (optional)"), betragPh: tr("z. B. 49,90"), preview: tr("Berechnetes Fristende"), notizPh: tr("z. B. Bestellnummer, Rücksendegrund …") },
+  versicherung: { produkt: tr("Versicherer / Tarif"), produktPh: tr("z. B. HUK-COBURG Kfz"), betrag: tr("Beitrag in € pro Zahlung (optional)"), betragPh: tr("z. B. 39,90"), preview: tr("Kündigung spätestens bis"), notizPh: tr("z. B. Kennzeichen, Selbstbeteiligung, Ansprechpartner …") },
+  festgeld: { produkt: tr("Bank / Anlage"), produktPh: tr("z. B. Consorsbank Festgeld 12 Monate"), betrag: tr("Anlagebetrag in € (optional)"), betragPh: tr("z. B. 10.000"), preview: tr("Erinnerung am"), notizPh: tr("z. B. Referenzkonto, was danach mit dem Geld passieren soll …") },
 };
 const erhaltenField = $("#field-erhalten");
 const erhaltenInput = $("#input-erhalten");
@@ -1832,12 +1881,12 @@ let ibanAutoFilled = false;
 let empfaengerAutoFilled = false;
 
 const REFERENZ_LABELS = {
-  abo: { label: "Kundennummer (optional)", hint: "Wird, falls angegeben, im Kündigungsschreiben genannt." },
-  strafzettel: { label: "Aktenzeichen / Bescheidnummer (optional)", hint: "Wird, falls angegeben, im Einspruchsschreiben genannt." },
-  rechnung: { label: "Rechnungs-/Verwendungszweck-Nummer (optional)", hint: "Praktisch als Verwendungszweck bei der Überweisung." },
-  sonstiges: { label: "Referenz/Nummer (optional)", hint: "Beliebige Notiznummer, falls hilfreich." },
-  versicherung: { label: "Versicherungsscheinnummer (optional)", hint: "Wird, falls angegeben, im Kündigungsschreiben genannt." },
-  festgeld: { label: "Konto-/Vertragsnummer (optional)", hint: "Praktisch, wenn du der Bank vor Fälligkeit Bescheid gibst." },
+  abo: { label: tr("Kundennummer (optional)"), hint: tr("Wird, falls angegeben, im Kündigungsschreiben genannt.") },
+  strafzettel: { label: tr("Aktenzeichen / Bescheidnummer (optional)"), hint: tr("Wird, falls angegeben, im Einspruchsschreiben genannt.") },
+  rechnung: { label: tr("Rechnungs-/Verwendungszweck-Nummer (optional)"), hint: tr("Praktisch als Verwendungszweck bei der Überweisung.") },
+  sonstiges: { label: tr("Referenz/Nummer (optional)"), hint: tr("Beliebige Notiznummer, falls hilfreich.") },
+  versicherung: { label: tr("Versicherungsscheinnummer (optional)"), hint: tr("Wird, falls angegeben, im Kündigungsschreiben genannt.") },
+  festgeld: { label: tr("Konto-/Vertragsnummer (optional)"), hint: tr("Praktisch, wenn du der Bank vor Fälligkeit Bescheid gibst.") },
 };
 
 function setVisibleFields(type) {
@@ -1856,12 +1905,12 @@ function setVisibleFields(type) {
   const showAdresse = type === "abo" || type === "strafzettel" || type === "versicherung";
   fieldAdresse.style.display = showAdresse ? "block" : "none";
   if (showAdresse) {
-    labelAdresse.textContent = type === "abo" ? "Anbieter-Adresse (optional)" : type === "versicherung" ? "Adresse des Versicherers (optional)" : "Behörden-/Anbieteradresse (optional)";
+    labelAdresse.textContent = type === "abo" ? tr("Anbieter-Adresse (optional)") : type === "versicherung" ? tr("Adresse des Versicherers (optional)") : tr("Behörden-/Anbieteradresse (optional)");
     adresseInput.placeholder = type === "abo"
-      ? "Firma GmbH\nMusterstraße 2\n12345 Musterstadt"
+      ? tr("Firma GmbH\nMusterstraße 2\n12345 Musterstadt")
       : type === "versicherung"
-        ? "Versicherung AG\nMusterstraße 2\n12345 Musterstadt"
-        : "Bußgeldstelle Musterstadt\nMusterstraße 2\n12345 Musterstadt";
+        ? tr("Versicherung AG\nMusterstraße 2\n12345 Musterstadt")
+        : tr("Bußgeldstelle Musterstadt\nMusterstraße 2\n12345 Musterstadt");
   }
   fieldVersicherung.style.display = type === "versicherung" ? "block" : "none";
   fieldFestgeld.style.display = type === "festgeld" ? "block" : "none";
@@ -1879,7 +1928,7 @@ function setVisibleFields(type) {
 
 function openModal(presetType) {
   if (!hasProAccess() && countOpenEntries() >= FREE_ENTRY_LIMIT) {
-    openProPaywall(`Die Gratis-Version erlaubt ${FREE_ENTRY_LIMIT} offene Einträge. Erledigte Einträge zählen nicht mit.`);
+    openProPaywall(tr("Die Gratis-Version erlaubt {n} offene Einträge. Erledigte Einträge zählen nicht mit.", { n: FREE_ENTRY_LIMIT }));
     return;
   }
   currentType = presetType || "retoure";
@@ -1912,6 +1961,7 @@ function openModal(presetType) {
   garantiedauerInput.value = "2";
   intervallInput.value = "monatlich";
   serieInput.checked = false;
+  resetZugangFormFields();
   serieRow.classList.toggle("is-locked", !hasProAccess());
   versArtInput.value = "";
   versAblaufInput.value = toISO(new Date(new Date().getFullYear() + 1, 0, 1));
@@ -1940,13 +1990,19 @@ function openModal(presetType) {
   // (seltener gebraucht), sondern nur über das Garantie-Archiv — dort ist
   // der Typ schon feststehend, die Auswahl wird dann ausgeblendet.
   fieldArt.style.display = presetType ? "none" : "block";
-  formTitle.textContent = presetType === "garantie" ? "Neue Garantie eintragen" : "Neue Frist eintragen";
+  formTitle.textContent = presetType === "garantie" ? tr("Neue Garantie eintragen") : tr("Neue Frist eintragen");
   setVisibleFields(currentType);
   updatePreview();
   overlay.style.display = "flex";
   produktInput.focus();
 }
-function closeModal() { overlay.style.display = "none"; }
+function closeModal() {
+  overlay.style.display = "none";
+  // Keine Klartext-Zugangsdaten im (versteckten) Formular stehen lassen
+  zugangLoginInput.value = "";
+  zugangPwInput.value = "";
+  zugangUrlInput.value = "";
+}
 
 function activeDateInput() {
   if (currentType === "retoure") return erhaltenInput;
@@ -1968,14 +2024,16 @@ function currentDeadline() {
 function updatePreview() {
   const deadline = currentDeadline();
   const d = daysUntil(deadline);
-  const rest = d >= 0 ? `noch ${d} Tag${d === 1 ? "" : "e"}` : `${Math.abs(d)} Tag${Math.abs(d) === 1 ? "" : "e"} überfällig`;
+  const rest = d >= 0
+    ? tr(d === 1 ? "noch {n} Tag" : "noch {n} Tage", { n: d })
+    : tr(Math.abs(d) === 1 ? "{n} Tag überfällig" : "{n} Tage überfällig", { n: Math.abs(d) });
   previewLine.textContent = `${formatDate(deadline)} (${rest})`;
   if (currentType === "festgeld") {
     const zins = parseBetragInput(fgZinsInput.value);
     const betrag = parseBetragInput(betragInput.value);
     const zinsen = computeFestgeldZinsen(betrag, zins, fgBeginnInput.value, fgFaelligInput.value);
     fgZinsenLine.style.display = zinsen ? "block" : "none";
-    if (zinsen) fgZinsenLine.textContent = `Zinsen bis zur Fälligkeit: ca. ${formatEuro(zinsen)} (vor Steuern)`;
+    if (zinsen) fgZinsenLine.textContent = tr("Zinsen bis zur Fälligkeit: ca. {amount} (vor Steuern)", { amount: formatEuro(zinsen) });
   }
 }
 
@@ -1997,7 +2055,7 @@ kaufdatumInput.addEventListener("input", () => { dateTouched = true; });
 serieInput.addEventListener("change", () => {
   if (!hasProAccess()) {
     serieInput.checked = false;
-    openProPaywall("Abo-Serien sind eine Pro-Funktion.");
+    openProPaywall(tr("Abo-Serien sind eine Pro-Funktion."));
     return;
   }
   if (intervallInput.value === "einmalig") {
@@ -2020,7 +2078,7 @@ versArtInput.addEventListener("change", () => {
 versSerieInput.addEventListener("change", () => {
   if (!hasProAccess()) {
     versSerieInput.checked = false;
-    openProPaywall("Jährliche Erinnerungen sind eine Pro-Funktion.");
+    openProPaywall(tr("Jährliche Erinnerungen sind eine Pro-Funktion."));
   }
 });
 // Festgeld: Fälligkeit aus Beginn + Laufzeit, direkt eintragen geht auch
@@ -2081,7 +2139,7 @@ fileInput.addEventListener("change", async () => {
   try {
     if (isPdfFile(file)) {
       if (file.size > 2.5 * 1024 * 1024) {
-        fileError.textContent = "PDF ist größer als 2,5 MB — es wird nur der Dateiname gespeichert.";
+        fileError.textContent = tr("PDF ist größer als 2,5 MB — es wird nur der Dateiname gespeichert.");
         fileError.style.display = "block";
         currentBelegDraft = { name: file.name, mime: "application/pdf", dataUrl: null };
         showFileRow();
@@ -2098,7 +2156,7 @@ fileInput.addEventListener("change", async () => {
         showFileRow();
       };
       reader.onerror = () => {
-        fileError.textContent = "Die Datei konnte nicht gelesen werden. Liegt sie nur in der Cloud (z. B. Google Drive), lade sie zuerst auf das Gerät herunter.";
+        fileError.textContent = tr("Die Datei konnte nicht gelesen werden. Liegt sie nur in der Cloud (z. B. Google Drive), lade sie zuerst auf das Gerät herunter.");
         fileError.style.display = "block";
       };
       reader.readAsDataURL(file);
@@ -2113,7 +2171,7 @@ fileInput.addEventListener("change", async () => {
       runOcr(file); // im Hintergrund, blockiert das Formular nicht
     }
   } catch (e) {
-    fileError.textContent = "Datei konnte nicht gelesen werden. Unterstützt werden Fotos (JPG, PNG) und PDF.";
+    fileError.textContent = tr("Datei konnte nicht gelesen werden. Unterstützt werden Fotos (JPG, PNG) und PDF.");
     fileError.style.display = "block";
   }
 });
@@ -2137,7 +2195,7 @@ async function handleAddPageInput(input) {
   if (!file) return;
   fileError.style.display = "none";
   if (currentBelegPages.length >= MAX_BELEG_PAGES) {
-    fileError.textContent = `Maximal ${MAX_BELEG_PAGES} Seiten pro Beleg.`;
+    fileError.textContent = tr("Maximal {n} Seiten pro Beleg.", { n: MAX_BELEG_PAGES });
     fileError.style.display = "block";
     return;
   }
@@ -2148,7 +2206,7 @@ async function handleAddPageInput(input) {
     renderPageThumbs();
     runOcr(file); // füllt nur noch offene Lücken, siehe die *AutoFilled-Sperren in runOcr()
   } catch (e) {
-    fileError.textContent = "Seite konnte nicht gelesen werden. Bitte ein Foto (JPG oder PNG) wählen.";
+    fileError.textContent = tr("Seite konnte nicht gelesen werden. Bitte ein Foto (JPG oder PNG) wählen.");
     fileError.style.display = "block";
   }
 }
@@ -2157,7 +2215,7 @@ fileAddPageCameraInput.addEventListener("change", () => handleAddPageInput(fileA
 
 function updateBelegDraftFromPages() {
   currentBelegDraft = {
-    name: currentBelegPages.length > 1 ? `Beleg (${currentBelegPages.length} Seiten)` : (currentBelegDraft && currentBelegDraft.name) || "Beleg",
+    name: currentBelegPages.length > 1 ? tr("Beleg ({n} Seiten)", { n: currentBelegPages.length }) : (currentBelegDraft && currentBelegDraft.name) || tr("Beleg"),
     mime: "image/jpeg",
     dataUrl: currentBelegPages[0] || null,
     pages: currentBelegPages,
@@ -2184,7 +2242,7 @@ function renderPageThumbs() {
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "fw-page-thumb-remove";
-    removeBtn.setAttribute("aria-label", "Seite entfernen");
+    removeBtn.setAttribute("aria-label", tr("Seite entfernen"));
     removeBtn.textContent = "×";
     removeBtn.addEventListener("click", () => {
       currentBelegPages.splice(idx, 1);
@@ -2226,7 +2284,7 @@ function setOcrStatus(state, text) {
 async function runOcr(file) {
   // Deutlich sichtbarer Hinweis, solange der Scan läuft — leicht zu
   // übersehen, wenn es nur ein kleiner grauer Text ist.
-  setOcrStatus("loading", isPdfFile(file) ? "PDF wird gelesen …" : "Beleg wird gelesen …");
+  setOcrStatus("loading", isPdfFile(file) ? tr("PDF wird gelesen …") : tr("Beleg wird gelesen …"));
   try {
     const raw = await getTextFromFile(file);
     const text = normalizeOcrText(raw.text);
@@ -2241,7 +2299,7 @@ async function runOcr(file) {
         if (currentType === "festgeld") fgLaufzeitInput.value = "";
         updatePreview();
         dateAutoFilled = true;
-        applied.push("Datum");
+        applied.push(tr("Datum"));
       }
     }
     if (!betragTouched && !betragAutoFilled) {
@@ -2249,7 +2307,7 @@ async function runOcr(file) {
       if (amount !== null && !isNaN(amount)) {
         betragInput.value = formatBetragInput(amount);
         betragAutoFilled = true;
-        applied.push("Betrag");
+        applied.push(tr("Betrag"));
       }
     }
     // Anbieter/Absender: Punktesystem aus mehreren Hinweisen (Absender-
@@ -2267,7 +2325,7 @@ async function runOcr(file) {
         saveBtn.disabled = false;
         produktAutoFilled = true;
         produktAutoScore = providerInfo.score;
-        applied.push("Anbieter");
+        applied.push(tr("Anbieter"));
       }
     }
     if (!referenzTouched && !referenzAutoFilled && (REFERENZ_LABELS[currentType])) {
@@ -2275,7 +2333,7 @@ async function runOcr(file) {
       if (ref) {
         referenzInput.value = ref;
         referenzAutoFilled = true;
-        applied.push({ rechnung: "Referenznummer", abo: "Kundennummer", versicherung: "Versicherungsscheinnummer", festgeld: "Kontonummer", sonstiges: "Referenz" }[currentType] || "Aktenzeichen");
+        applied.push(tr({ rechnung: "Referenznummer", abo: "Kundennummer", versicherung: "Versicherungsscheinnummer", festgeld: "Kontonummer", sonstiges: "Referenz" }[currentType] || "Aktenzeichen"));
       }
     }
     if (currentType === "versicherung") {
@@ -2283,17 +2341,17 @@ async function runOcr(file) {
       if (art && !versArtInput.value) {
         versArtInput.value = art;
         if (!versFristTouched) versFristInput.value = art === "kfz" ? "1" : "3";
-        applied.push("Versicherungsart");
+        applied.push(tr("Versicherungsart"));
       }
       const zw = parseZahlweiseFromText(text);
-      if (zw) { versZahlweiseInput.value = zw; applied.push("Zahlweise"); }
+      if (zw) { versZahlweiseInput.value = zw; applied.push(tr("Zahlweise")); }
       updatePreview();
     }
     if (currentType === "festgeld" && !fgZinsInput.value.trim()) {
       const zins = parseZinsFromText(text);
       if (zins) {
-        fgZinsInput.value = String(zins).replace(".", ",");
-        applied.push("Zinssatz");
+        fgZinsInput.value = FW_LANG === "en" ? String(zins) : String(zins).replace(".", ",");
+        applied.push(tr("Zinssatz"));
         updatePreview();
       }
     }
@@ -2315,27 +2373,27 @@ async function runOcr(file) {
         if (recipient) {
           empfaengerInput.value = recipient;
           empfaengerAutoFilled = true;
-          applied.push("Zahlungsempfänger");
+          applied.push(tr("Zahlungsempfänger"));
         }
       }
     }
 
     if (applied.length) {
-      setOcrStatus("success", `Aus dem Beleg erkannt: ${applied.join(", ")} — bitte prüfen.`);
+      setOcrStatus("success", tr("Aus dem Beleg erkannt: {fields} — bitte prüfen.", { fields: applied.join(", ") }));
     } else {
-      setOcrStatus("neutral", "Auf dieser Seite konnte nichts Eindeutiges (mehr) erkannt werden.");
+      setOcrStatus("neutral", tr("Auf dieser Seite konnte nichts Eindeutiges (mehr) erkannt werden."));
     }
   } catch (e) {
     console.warn("Texterkennung fehlgeschlagen:", e);
     const msg = String((e && e.message) || e || "");
     if (navigator.onLine === false) {
-      setOcrStatus("neutral", "Keine Internetverbindung — die Texterkennung braucht beim ersten Mal Internet. Der Beleg ist trotzdem gespeichert, die Felder kannst du von Hand ausfüllen.");
+      setOcrStatus("neutral", tr("Keine Internetverbindung — die Texterkennung braucht beim ersten Mal Internet. Der Beleg ist trotzdem gespeichert, die Felder kannst du von Hand ausfüllen."));
     } else if (/password/i.test(msg)) {
-      setOcrStatus("neutral", "Das PDF ist passwortgeschützt und kann nicht gelesen werden. Der Beleg ist trotzdem gespeichert.");
+      setOcrStatus("neutral", tr("Das PDF ist passwortgeschützt und kann nicht gelesen werden. Der Beleg ist trotzdem gespeichert."));
     } else if (/invalid pdf|corrupt|unexpected/i.test(msg)) {
-      setOcrStatus("neutral", "Das PDF konnte nicht gelesen werden (Datei beschädigt oder kein echtes PDF).");
+      setOcrStatus("neutral", tr("Das PDF konnte nicht gelesen werden (Datei beschädigt oder kein echtes PDF)."));
     } else {
-      setOcrStatus("neutral", "Automatische Erkennung hat diesmal nicht geklappt — bitte die Felder von Hand ausfüllen.");
+      setOcrStatus("neutral", tr("Automatische Erkennung hat diesmal nicht geklappt — bitte die Felder von Hand ausfüllen."));
     }
   }
 }
@@ -2362,12 +2420,131 @@ $("#fab-add").addEventListener("click", () => openModal());
 $("#btn-cancel").addEventListener("click", closeModal);
 overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closeModal(); });
 
-form.addEventListener("submit", (e) => {
+/* =========================================================
+   Zugangsdaten-Tresor (Abos)
+   ---------------------------------------------------------
+   Login, Passwort und Login-Seite werden mit AES-GCM (256 Bit)
+   verschlüsselt. Der Schlüssel wird einmalig auf dem Gerät erzeugt und
+   als NICHT exportierbarer CryptoKey in IndexedDB abgelegt: Er kann
+   nicht ausgelesen oder kopiert werden, nur diese App kann damit ver-
+   und entschlüsseln. In fw_entries (localStorage) und in Backups ohne
+   Passwort steht nie Klartext.
+   ========================================================= */
+const VAULT_DB = "fw-vault";
+const VAULT_STORE = "keys";
+const VAULT_KEY_ID = "zugang-v1";
+let vaultKeyCache = null;
+
+function vaultAvailable() {
+  return !!(window.isSecureContext && window.crypto && window.crypto.subtle && window.indexedDB);
+}
+function openVaultDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(VAULT_DB, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(VAULT_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("IndexedDB nicht verfügbar"));
+    req.onblocked = () => reject(new Error("IndexedDB blockiert"));
+  });
+}
+function vaultTx(db, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(VAULT_STORE, mode);
+    const store = tx.objectStore(VAULT_STORE);
+    const req = fn(store);
+    tx.oncomplete = () => resolve(req ? req.result : undefined);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("Abgebrochen"));
+  });
+}
+async function getVaultKey(create) {
+  if (vaultKeyCache) return vaultKeyCache;
+  if (!vaultAvailable()) throw new Error("NO_VAULT");
+  const db = await openVaultDb();
+  try {
+    let key = await vaultTx(db, "readonly", (st) => st.get(VAULT_KEY_ID));
+    if (!key && create) {
+      key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+      await vaultTx(db, "readwrite", (st) => st.put(key, VAULT_KEY_ID));
+      // Erneut lesen: falls parallel schon ein Schlüssel angelegt wurde, gilt der gespeicherte
+      key = await vaultTx(db, "readonly", (st) => st.get(VAULT_KEY_ID));
+    }
+    if (key) vaultKeyCache = key;
+    return key || null;
+  } finally {
+    db.close();
+  }
+}
+function cleanZugang(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const z = { login: s(raw.login, 200), passwort: typeof raw.passwort === "string" ? raw.passwort.slice(0, 200) : "", url: s(raw.url, 300) };
+  return z.login || z.passwort || z.url ? z : null;
+}
+async function encryptZugang(plain) {
+  const key = await getVaultKey(true);
+  if (!key) throw new Error("NO_KEY");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(plain));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  return { v: 1, iv: bufToBase64(iv), ct: bufToBase64(ct) };
+}
+async function decryptZugang(box) {
+  if (!box || box.v !== 1 || typeof box.iv !== "string" || typeof box.ct !== "string") throw new Error("BAD_FORMAT");
+  const key = await getVaultKey(false);
+  if (!key) throw new Error("NO_KEY");
+  const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(base64ToBuf(box.iv)) }, key, base64ToBuf(box.ct));
+  return cleanZugang(JSON.parse(new TextDecoder().decode(plainBuf))) || { login: "", passwort: "", url: "" };
+}
+// Gespeicherte Zugang-Box auf bekannte Form prüfen (Schutz gegen kaputte Daten)
+function validZugangBox(z) {
+  return !!(z && typeof z === "object" && z.v === 1 && typeof z.iv === "string" && typeof z.ct === "string" && z.ct.length < 4000);
+}
+function zugangUrlForOpen(url) {
+  if (!url) return null;
+  let u = url.trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
+  try {
+    const parsed = new URL(u);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Formularfelder beim Anlegen
+const zugangBox = $("#zugang-box");
+const zugangLoginInput = $("#input-zugang-login");
+const zugangPwInput = $("#input-zugang-pw");
+const zugangUrlInput = $("#input-zugang-url");
+const zugangUnavailable = $("#zugang-unavailable");
+function resetZugangFormFields() {
+  zugangLoginInput.value = "";
+  zugangPwInput.value = "";
+  zugangUrlInput.value = "";
+  zugangPwInput.classList.remove("is-revealed");
+  document.querySelectorAll('.fw-secret-toggle[data-target="input-zugang-pw"]').forEach((b) => { b.textContent = tr("Anzeigen"); b.setAttribute("aria-pressed", "false"); });
+  zugangBox.open = false;
+  zugangUnavailable.style.display = "none";
+}
+// Ein-/Ausblenden der maskierten Passwortfelder
+document.querySelectorAll(".fw-secret-toggle").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const input = document.getElementById(btn.dataset.target);
+    if (!input) return;
+    const show = !input.classList.contains("is-revealed");
+    input.classList.toggle("is-revealed", show);
+    btn.textContent = show ? tr("Verbergen") : tr("Anzeigen");
+    btn.setAttribute("aria-pressed", String(show));
+  });
+});
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!produktInput.value.trim()) return;
   if (!hasProAccess() && countOpenEntries() >= FREE_ENTRY_LIMIT) {
     closeModal();
-    openProPaywall(`Die Gratis-Version erlaubt ${FREE_ENTRY_LIMIT} offene Einträge.`);
+    openProPaywall(tr("Die Gratis-Version erlaubt {n} offene Einträge.", { n: FREE_ENTRY_LIMIT }));
     return;
   }
   if (isProType(currentType) && !hasProAccess()) {
@@ -2377,7 +2554,7 @@ form.addEventListener("submit", (e) => {
   }
   const betragWert = parseBetragInput(betragInput.value);
   if (Number.isNaN(betragWert)) {
-    betragInput.setCustomValidity("Bitte den Betrag als Zahl eingeben, z. B. 49,90");
+    betragInput.setCustomValidity(tr("Bitte den Betrag als Zahl eingeben, z. B. 49,90"));
     betragInput.reportValidity();
     betragInput.focus();
     return;
@@ -2386,7 +2563,7 @@ form.addEventListener("submit", (e) => {
   if (currentType === "festgeld" && fgZinsInput.value.trim()) {
     zinsWert = parseBetragInput(fgZinsInput.value);
     if (Number.isNaN(zinsWert) || !(zinsWert > 0 && zinsWert < 25)) {
-      fgZinsInput.setCustomValidity("Bitte den Zinssatz als Zahl eingeben, z. B. 2,75");
+      fgZinsInput.setCustomValidity(tr("Bitte den Zinssatz als Zahl eingeben, z. B. 2,75"));
       fgZinsInput.reportValidity();
       fgZinsInput.focus();
       return;
@@ -2425,6 +2602,23 @@ form.addEventListener("submit", (e) => {
     status: "aktiv",
     createdAt: new Date().toISOString(),
   };
+  const zugangPlain = currentType === "abo"
+    ? cleanZugang({ login: zugangLoginInput.value, passwort: zugangPwInput.value, url: zugangUrlInput.value })
+    : null;
+  if (zugangPlain) {
+    saveBtn.disabled = true;
+    try {
+      entry.zugang = await encryptZugang(zugangPlain);
+    } catch (err) {
+      console.warn("Zugangsdaten konnten nicht verschlüsselt werden:", err);
+      zugangBox.open = true;
+      zugangUnavailable.textContent = tr("Zugangsdaten können auf diesem Gerät nicht sicher gespeichert werden (z. B. im privaten Modus). Bitte die Felder leeren oder die App normal öffnen.");
+      zugangUnavailable.style.display = "block";
+      saveBtn.disabled = false;
+      return;
+    }
+    saveBtn.disabled = false;
+  }
   entries.unshift(entry);
   if (saveEntries(entries)) {
     closeModal();
@@ -2510,7 +2704,7 @@ function openViewer(beleg) {
       const img = document.createElement("img");
       img.src = src;
       img.className = "fw-viewer-img";
-      img.alt = "Beleg";
+      img.alt = tr("Beleg");
       // Zoom per Tippen (Seiten-Zoom ist in der iOS-App abgeschaltet)
       img.addEventListener("click", () => img.classList.toggle("is-zoomed"));
       wrap.appendChild(img);
@@ -2520,13 +2714,13 @@ function openViewer(beleg) {
     const p = document.createElement("p");
     p.style.padding = "20px";
     p.textContent = beleg.dataUrl
-      ? "Diese Datei kann aus Sicherheitsgründen nicht angezeigt werden."
-      : `Datei zu groß für die lokale Vorschau: ${beleg.name}`;
+      ? tr("Diese Datei kann aus Sicherheitsgründen nicht angezeigt werden.")
+      : tr("Datei zu groß für die lokale Vorschau: {name}", { name: beleg.name });
     viewerBox.appendChild(p);
   }
   const hint = $("#fw-viewer-hint");
   const shareBtn = $("#fw-viewer-share");
-  hint.textContent = isRealImage && !isRealPdf ? "Zum Vergrößern aufs Bild tippen." : "";
+  hint.textContent = isRealImage && !isRealPdf ? tr("Zum Vergrößern aufs Bild tippen.") : "";
   // In der iOS-App zeigt die Webansicht PDFs nur eingeschränkt an -> Teilen/Öffnen anbieten
   shareBtn.style.display = IS_IOS_APP && (isRealPdf || isRealImage) ? "" : "none";
   viewerOverlay.style.display = "flex";
@@ -2543,7 +2737,7 @@ $("#fw-viewer-share").addEventListener("click", async () => {
     }
     const blob = await (await fetch(src)).blob();
     const base = (currentBeleg.name || "Beleg").replace(/\.[a-z0-9]+$/i, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "Beleg";
-    await deliverFile(blob, `${base}.${isPdf ? "pdf" : "jpg"}`, "Beleg");
+    await deliverFile(blob, `${base}.${isPdf ? "pdf" : "jpg"}`, tr("Beleg"));
   } catch (err) {
     console.warn("Beleg teilen fehlgeschlagen:", err);
     window.alert(fileErrorMessage(err));
@@ -2566,12 +2760,12 @@ function updateNotifBanner() {
   if (!("Notification" in window)) { notifBanner.style.display = "none"; return; }
   if (Notification.permission === "granted") { notifBanner.style.display = "none"; return; }
   if (Notification.permission === "denied") {
-    notifBanner.querySelector("span").textContent = "Benachrichtigungen sind blockiert. Aktiviere sie in den Android-Einstellungen der App, um Erinnerungen zu erhalten.";
+    notifBanner.querySelector("span").textContent = tr("Benachrichtigungen sind blockiert. Aktiviere sie in den Android-Einstellungen der App, um Erinnerungen zu erhalten.");
     notifBtn.style.display = "none";
     notifBanner.style.display = "flex";
     return;
   }
-  notifBanner.querySelector("span").textContent = "Erinnerungen aktivieren, damit dringende Fristen dich benachrichtigen.";
+  notifBanner.querySelector("span").textContent = tr("Erinnerungen aktivieren, damit dringende Fristen dich benachrichtigen.");
   notifBtn.style.display = "inline-block";
   notifBanner.style.display = "flex";
 }
@@ -2593,13 +2787,13 @@ function checkAndNotify(force = false) {
     .slice(0, 3)
     .map((e) => {
       const d = daysUntil(e.deadline);
-      return d < 0 ? `${e.produkt}: überfällig` : `${e.produkt}: noch ${d} Tag${d === 1 ? "" : "e"}`;
+      return d < 0 ? tr("{name}: überfällig", { name: e.produkt }) : tr(d === 1 ? "{name}: noch {n} Tag" : "{name}: noch {n} Tage", { name: e.produkt, n: d });
     })
     .join(" · ");
   const show = (reg) => {
     const opts = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "fristen-waechter" };
-    if (reg && reg.showNotification) reg.showNotification("Fristen-Wächter — dringende Fristen", opts);
-    else new Notification("Fristen-Wächter — dringende Fristen", opts);
+    if (reg && reg.showNotification) reg.showNotification(tr("Fristen-Wächter — dringende Fristen"), opts);
+    else new Notification(tr("Fristen-Wächter — dringende Fristen"), opts);
   };
   if (navigator.serviceWorker && navigator.serviceWorker.ready) {
     navigator.serviceWorker.ready.then(show).catch(() => show(null));
@@ -2695,8 +2889,15 @@ menuBtn.addEventListener("click", (e) => {
   menuDropdown.style.display = open ? "none" : "block";
   menuBtn.setAttribute("aria-expanded", String(!open));
 });
-document.addEventListener("click", () => { menuDropdown.style.display = "none"; });
+document.addEventListener("click", () => { menuDropdown.style.display = "none"; menuBtn.setAttribute("aria-expanded", "false"); });
 menuDropdown.addEventListener("click", (e) => e.stopPropagation());
+menuDropdown.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    menuDropdown.style.display = "none";
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.focus();
+  }
+});
 
 /* ---- Export ---- */
 const exportOverlay = $("#export-overlay");
@@ -2715,6 +2916,7 @@ $("#menu-export").addEventListener("click", () => {
   exportPw.value = "";
   exportPw2.value = "";
   exportError.style.display = "none";
+  $("#export-zugang-hint").style.display = entries.some((e) => e.zugang) ? "block" : "none";
   exportOverlay.style.display = "flex";
 });
 $("#export-cancel").addEventListener("click", () => { exportOverlay.style.display = "none"; });
@@ -2730,31 +2932,44 @@ $("#export-confirm").addEventListener("click", async () => {
   const encrypt = exportEncryptToggle.checked;
   if (encrypt) {
     if (!window.isSecureContext || !window.crypto || !window.crypto.subtle) {
-      exportError.textContent = "Verschlüsselung benötigt eine sichere (https) Verbindung.";
+      exportError.textContent = tr("Verschlüsselung benötigt eine sichere (https) Verbindung.");
       exportError.style.display = "block";
       return;
     }
     if (exportPw.value.length < 6) {
-      exportError.textContent = "Passwort sollte mindestens 6 Zeichen haben.";
+      exportError.textContent = tr("Passwort sollte mindestens 6 Zeichen haben.");
       exportError.style.display = "block";
       return;
     }
     if (exportPw.value !== exportPw2.value) {
-      exportError.textContent = "Die beiden Passwörter stimmen nicht überein.";
+      exportError.textContent = tr("Die beiden Passwörter stimmen nicht überein.");
       exportError.style.display = "block";
       return;
     }
   }
   try {
+    // Zugangsdaten: im passwortgeschützten Backup als Klartext INNERHALB der
+    // verschlüsselten Datei (damit sie auf einem neuen Gerät wiederherstellbar
+    // sind), im unverschlüsselten Backup komplett weggelassen.
+    let lostZugang = 0;
+    const exportEntries = encrypt
+      ? await Promise.all(entries.map(async (en) => {
+        if (!en.zugang) return en;
+        const { zugang, ...rest } = en;
+        try { return { ...rest, zugangKlartext: await decryptZugang(zugang) }; }
+        catch (err) { lostZugang++; return rest; }
+      }))
+      : entries.map(({ zugang, ...rest }) => rest);
+    if (lostZugang) console.warn(`${lostZugang} Zugangsdaten nicht lesbar – nicht im Backup.`);
     const wrapper = encrypt
-      ? await encryptBackupData(entries, exportPw.value)
-      : { app: BACKUP_APP_ID, version: 1, encrypted: false, data: entries };
+      ? await encryptBackupData(exportEntries, exportPw.value)
+      : { app: BACKUP_APP_ID, version: 1, encrypted: false, data: exportEntries };
     const blob = new Blob([JSON.stringify(wrapper)], { type: "application/json" });
     await deliverFile(blob, `fristen-waechter-backup-${toISO(new Date())}.json`, "Fristen-Wächter Backup");
     exportOverlay.style.display = "none";
   } catch (e) {
     console.warn("Backup-Export fehlgeschlagen:", e);
-    exportError.textContent = IS_IOS_APP ? fileErrorMessage(e) : "Backup konnte nicht erstellt werden.";
+    exportError.textContent = IS_IOS_APP ? fileErrorMessage(e) : tr("Backup konnte nicht erstellt werden.");
     exportError.style.display = "block";
   }
 });
@@ -2804,7 +3019,7 @@ importFileInput.addEventListener("change", async () => {
     const text = await file.text();
     const wrapper = JSON.parse(text);
     if (!wrapper || wrapper.app !== BACKUP_APP_ID || !("data" in wrapper)) {
-      importError.textContent = "Das ist keine gültige Fristen-Wächter-Backup-Datei.";
+      importError.textContent = tr("Das ist keine gültige Fristen-Wächter-Backup-Datei.");
       importError.style.display = "block";
       importWrapper = null;
       return;
@@ -2813,16 +3028,16 @@ importFileInput.addEventListener("change", async () => {
     if (wrapper.encrypted) {
       importPwField.style.display = "block";
       importInfo.style.display = "block";
-      importInfo.textContent = "Verschlüsseltes Backup — bitte Passwort eingeben und \"Backup lesen\" klicken.";
+      importInfo.textContent = tr("Verschlüsseltes Backup — bitte Passwort eingeben und \"Backup lesen\" klicken.");
     } else {
       importPwField.style.display = "none";
       const count = Array.isArray(wrapper.data) ? wrapper.data.length : 0;
       importInfo.style.display = "block";
-      importInfo.textContent = `${count} Eintrag/Einträge in dieser Datei gefunden.`;
+      importInfo.textContent = tr("{n} Eintrag/Einträge in dieser Datei gefunden.", { n: count });
     }
   } catch (e) {
     importWrapper = null;
-    importError.textContent = "Datei konnte nicht gelesen werden — ist es eine Backup-JSON-Datei?";
+    importError.textContent = tr("Datei konnte nicht gelesen werden — ist es eine Backup-JSON-Datei?");
     importError.style.display = "block";
   }
 });
@@ -2830,14 +3045,14 @@ importFileInput.addEventListener("change", async () => {
 $("#import-confirm").addEventListener("click", async () => {
   importError.style.display = "none";
   if (!importWrapper) {
-    importError.textContent = "Bitte zuerst eine Backup-Datei auswählen.";
+    importError.textContent = tr("Bitte zuerst eine Backup-Datei auswählen.");
     importError.style.display = "block";
     return;
   }
   try {
     if (importWrapper.encrypted) {
       if (!importPw.value) {
-        importError.textContent = "Bitte Passwort eingeben.";
+        importError.textContent = tr("Bitte Passwort eingeben.");
         importError.style.display = "block";
         return;
       }
@@ -2850,17 +3065,29 @@ $("#import-confirm").addEventListener("click", async () => {
     // statt beliebige Felder/Werte aus der Datei ungeprüft zu übernehmen.
     const before = importedEntries.length;
     importedEntries = importedEntries.filter((e) => e && typeof e === "object" && typeof e.id === "string").map(sanitizeImportedEntry);
+    // Zugangsdaten sofort mit dem Schlüssel DIESES Geräts verschlüsseln.
+    // Nur aus passwortgeschützten Backups übernehmen.
+    let zugangCount = 0;
+    for (const en of importedEntries) {
+      const z = en._zugangKlartext;
+      delete en._zugangKlartext;
+      if (!z || !importWrapper.encrypted) continue;
+      try { en.zugang = await encryptZugang(z); zugangCount++; }
+      catch (err) { console.warn("Zugangsdaten konnten nicht übernommen werden:", err); }
+    }
     if (importedEntries.length < before) {
       importInfo.style.display = "block";
-      importInfo.textContent = `${before - importedEntries.length} Eintrag/Einträge übersprungen (ungültiges Format).`;
+      importInfo.textContent = tr("{n} Eintrag/Einträge übersprungen (ungültiges Format).", { n: before - importedEntries.length });
     }
     importInfo.style.display = "block";
-    importInfo.textContent = `${importedEntries.length} Eintrag/Einträge bereit zur Wiederherstellung.`;
+    importInfo.textContent = (zugangCount
+      ? tr("{n} Eintrag/Einträge bereit zur Wiederherstellung (inkl. {z}× Zugangsdaten).", { n: importedEntries.length, z: zugangCount })
+      : tr("{n} Eintrag/Einträge bereit zur Wiederherstellung.", { n: importedEntries.length }));
     importInitialActions.style.display = "none";
     importModeActions.style.display = "flex";
   } catch (e) {
     importedEntries = null;
-    importError.textContent = "Falsches Passwort oder beschädigte Datei.";
+    importError.textContent = tr("Falsches Passwort oder beschädigte Datei.");
     importError.style.display = "block";
   }
 });
@@ -2870,12 +3097,12 @@ $("#import-merge").addEventListener("click", () => {
   const existingIds = new Set(entries.map((e) => e.id));
   const toAdd = importedEntries.filter((e) => e && e.id && !existingIds.has(e.id));
   const next = [...toAdd, ...entries];
-  persistAndReload(next, `${toAdd.length} neue Einträge hinzugefügt.`);
+  persistAndReload(next, tr("{n} neue Einträge hinzugefügt.", { n: toAdd.length }));
 });
 $("#import-replace").addEventListener("click", () => {
   if (!importedEntries) return;
-  if (!confirm(`Alle ${entries.length} lokalen Einträge durch die ${importedEntries.length} Einträge aus dem Backup ersetzen? Das kann nicht rückgängig gemacht werden.`)) return;
-  persistAndReload(importedEntries, `${importedEntries.length} Einträge wiederhergestellt.`);
+  if (!confirm(tr("Alle {a} lokalen Einträge durch die {b} Einträge aus dem Backup ersetzen? Das kann nicht rückgängig gemacht werden.", { a: entries.length, b: importedEntries.length }))) return;
+  persistAndReload(importedEntries, tr("{n} Einträge wiederhergestellt.", { n: importedEntries.length }));
 });
 function persistAndReload(next, message) {
   entries = next;
@@ -2896,7 +3123,7 @@ const feedbackSend = $("#feedback-send");
 
 function updateFeedbackCounter() {
   const len = feedbackText.value.length;
-  feedbackCounter.textContent = `${len} / 1500 Zeichen`;
+  feedbackCounter.textContent = tr("{n} / 1500 Zeichen", { n: len });
   feedbackSend.disabled = feedbackText.value.trim().length === 0;
 }
 feedbackText.addEventListener("input", updateFeedbackCounter);
@@ -2918,12 +3145,12 @@ feedbackSend.addEventListener("click", () => {
   feedbackError.style.display = "none";
   try {
     const subject = "Fristen-Wächter Feedback";
-    const body = `${message}\n\n—\nGesendet aus der Fristen-Wächter App`;
+    const body = `${message}\n\n—\n${tr("Gesendet aus der Fristen-Wächter App")}`;
     const mailto = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     window.location.href = mailto;
     feedbackOverlay.style.display = "none";
   } catch (e) {
-    feedbackError.textContent = "Mail-App konnte nicht geöffnet werden.";
+    feedbackError.textContent = tr("Mail-App konnte nicht geöffnet werden.");
     feedbackError.style.display = "block";
   }
 });
@@ -2951,7 +3178,7 @@ $("#sender-save").addEventListener("click", () => {
   const strasse = senderStrasseInput.value.trim();
   const plzOrt = senderPlzOrtInput.value.trim();
   if (!name || !strasse || !plzOrt) {
-    senderError.textContent = "Bitte alle drei Felder ausfüllen.";
+    senderError.textContent = tr("Bitte alle drei Felder ausfüllen.");
     senderError.style.display = "block";
     return;
   }
@@ -2965,8 +3192,8 @@ function renderGarantieArchiv() {
   garantieList.innerHTML = "";
   if (garantieEntries.length === 0) {
     garantieList.innerHTML = `<div class="fw-empty">
-      <div class="fw-empty-title">Noch keine Garantie eingetragen</div>
-      <p>Kaufbeleg fotografieren — Kaufdatum, Händler und Betrag werden automatisch erkannt.</p>
+      <div class="fw-empty-title">${tr("Noch keine Garantie eingetragen")}</div>
+      <p>${tr("Kaufbeleg fotografieren — Kaufdatum, Händler und Betrag werden automatisch erkannt.")}</p>
     </div>`;
     return;
   }
@@ -3060,8 +3287,8 @@ async function playPurchase(productId) {
 }
 function storeAccountText() {
   return playService || IS_ANDROID_TWA
-    ? "Verlängerung und Kündigung verwaltest du im Google Play Store unter „Zahlungen & Abos“."
-    : "Verlängerung und Kündigung verwaltest du über deine Apple-ID.";
+    ? tr("Verlängerung und Kündigung verwaltest du im Google Play Store unter „Zahlungen & Abos“.")
+    : tr("Verlängerung und Kündigung verwaltest du über deine Apple-ID.");
 }
 
 function formatStorePrice(product, unit) {
@@ -3081,7 +3308,7 @@ async function loadStoreProducts() {
         storeProducts[d.itemId] = {
           identifier: d.itemId,
           price: value,
-          priceString: new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(value),
+          priceString: new Intl.NumberFormat(FW_LOCALE, { style: "currency", currency }).format(value),
         };
       }
     } else {
@@ -3095,7 +3322,7 @@ async function loadStoreProducts() {
     const noteY = $("#note-yearly");
     if (y && m && m.price > 0) {
       const pct = Math.round((1 - y.price / (m.price * 12)) * 100);
-      noteY.textContent = pct > 0 ? `${pct} % günstiger als monatlich` : "jährlich abgerechnet";
+      noteY.textContent = pct > 0 ? tr("{pct} % günstiger als monatlich", { pct }) : tr("jährlich abgerechnet");
     }
   } catch (err) {
     console.warn("Abo-Produkte konnten nicht geladen werden:", err);
@@ -3108,14 +3335,14 @@ function updateProView() {
   $("#pro-active").style.display = active ? "block" : "none";
   const untilEl = $("#pro-active-until");
   if (active && proUntil) {
-    untilEl.textContent = `Aktueller Abo-Zeitraum bis ${formatDate(proUntil.slice(0, 10))}. ${storeAccountText()}`;
+    untilEl.textContent = `${tr("Aktueller Abo-Zeitraum bis {d}.", { d: formatDate(proUntil.slice(0, 10)) })} ${storeAccountText()}`;
   } else {
     untilEl.textContent = active ? storeAccountText() : "";
   }
 }
 
 function openProPaywall(reason) {
-  proReason.textContent = reason || "Schalte alle Pro-Funktionen frei:";
+  proReason.textContent = reason || tr("Schalte alle Pro-Funktionen frei:");
   setProStatus("");
   updateProView();
   proOverlay.style.display = "flex";
@@ -3141,21 +3368,21 @@ document.querySelectorAll(".fw-plan").forEach((btn) => {
 function setPurchaseBusy(busy) {
   purchaseBusy = busy;
   for (const id of ["#pro-buy", "#pro-restore", "#pro-close"]) $(id).disabled = busy;
-  $("#pro-buy").textContent = busy ? "Bitte warten …" : "Pro freischalten";
+  $("#pro-buy").textContent = busy ? tr("Bitte warten …") : tr("Pro freischalten");
 }
 
 $("#pro-buy").addEventListener("click", async () => {
   if (!Store && !playService && playBillingReady) await playReady;
   if (!Store && !playService) {
     setProStatus(IS_ANDROID_TWA
-      ? "Google Play ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung und öffne die App erneut."
-      : "Der Kauf ist in dieser Version nicht verfügbar.");
+      ? tr("Google Play ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung und öffne die App erneut.")
+      : tr("Der Kauf ist in dieser Version nicht verfügbar."));
     return;
   }
   if (purchaseBusy) return;
   const productId = PRO_PRODUCTS[selectedPlan].id;
   setPurchaseBusy(true);
-  setProStatus(playService ? "Verbindung zu Google Play …" : "Verbindung zum App Store …");
+  setProStatus(playService ? tr("Verbindung zu Google Play …") : tr("Verbindung zum App Store …"));
   try {
     if (playService) {
       await playPurchase(productId);
@@ -3167,20 +3394,20 @@ $("#pro-buy").addEventListener("click", async () => {
       setProStatus("");
       closeProPaywall();
       render();
-      showToast("⭐ Pro ist aktiv — viel Spaß!");
+      showToast(tr("⭐ Pro ist aktiv — viel Spaß!"));
     } else {
-      setProStatus("Der Kauf wurde abgeschlossen, das Abo ist aber noch nicht aktiv. Tippe gleich auf „Käufe wiederherstellen“.");
+      setProStatus(tr("Der Kauf wurde abgeschlossen, das Abo ist aber noch nicht aktiv. Tippe gleich auf „Käufe wiederherstellen“."));
     }
   } catch (err) {
     const msg = String((err && (err.message || err.errorMessage)) || err || "");
     if (/cancel/i.test(msg) || (err && err.name === "AbortError")) {
       setProStatus("");
     } else if (/pending/i.test(msg)) {
-      setProStatus("Der Kauf wartet noch auf eine Bestätigung (z. B. durch die Familienfreigabe). Pro wird automatisch aktiv, sobald er bestätigt ist.");
+      setProStatus(tr("Der Kauf wartet noch auf eine Bestätigung (z. B. durch die Familienfreigabe). Pro wird automatisch aktiv, sobald er bestätigt ist."));
     } else if (/cannot find product|not found|item.?unavailable/i.test(msg) || (err && err.name === "NotSupportedError")) {
-      setProStatus(`Das Abo ist im ${playService ? "Google Play Store" : "App Store"} gerade nicht verfügbar. Bitte versuche es später noch einmal.`);
+      setProStatus(tr("Das Abo ist im {store} gerade nicht verfügbar. Bitte versuche es später noch einmal.", { store: playService ? "Google Play Store" : "App Store" }));
     } else {
-      setProStatus("Der Kauf konnte nicht abgeschlossen werden. Bitte prüfe deine Internetverbindung und versuche es erneut.");
+      setProStatus(tr("Der Kauf konnte nicht abgeschlossen werden. Bitte prüfe deine Internetverbindung und versuche es erneut."));
     }
     console.warn("Kauf fehlgeschlagen:", err);
   } finally {
@@ -3191,7 +3418,7 @@ $("#pro-buy").addEventListener("click", async () => {
 $("#pro-restore").addEventListener("click", async () => {
   if ((!Store && !playService) || purchaseBusy) return;
   setPurchaseBusy(true);
-  setProStatus("Käufe werden wiederhergestellt …");
+  setProStatus(tr("Käufe werden wiederhergestellt …"));
   if (Store) {
     try {
       await Store.restorePurchases();
@@ -3204,10 +3431,10 @@ $("#pro-restore").addEventListener("click", async () => {
     if (isPro()) {
       closeProPaywall();
       render();
-      showToast("⭐ Pro wurde wiederhergestellt.");
+      showToast(tr("⭐ Pro wurde wiederhergestellt."));
       setProStatus("");
     } else {
-      setProStatus(playService ? "Für dein Google-Konto wurde kein aktives Pro-Abo gefunden." : "Für deine Apple-ID wurde kein aktives Pro-Abo gefunden.");
+      setProStatus(playService ? tr("Für dein Google-Konto wurde kein aktives Pro-Abo gefunden.") : tr("Für deine Apple-ID wurde kein aktives Pro-Abo gefunden."));
     }
   } finally {
     setPurchaseBusy(false);
@@ -3228,7 +3455,7 @@ $("#pro-manage").addEventListener("click", async () => {
   }
 });
 
-$("#pro-link-eula").addEventListener("click", () => openExternal(IS_ANDROID_TWA ? "https://play.google.com/intl/de/about/play-terms/" : APPLE_EULA_URL));
+$("#pro-link-eula").addEventListener("click", () => openExternal(IS_ANDROID_TWA ? `https://play.google.com/intl/${FW_LANG}/about/play-terms/` : APPLE_EULA_URL));
 $("#pro-link-privacy").addEventListener("click", () => openExternal(PRIVACY_URL));
 
 $("#menu-version").textContent = `Version ${APP_WEB_VERSION}${IS_IOS_APP ? " · iOS" : IS_ANDROID_TWA ? " · Android" : ""}`;
@@ -3242,7 +3469,7 @@ function enableStoreUi() {
   menuLegal.style.display = "";
   menuPro.addEventListener("click", () => {
     menuDropdown.style.display = "none";
-    openProPaywall(isPro() ? "" : "Schalte alle Pro-Funktionen frei:");
+    openProPaywall(isPro() ? "" : tr("Schalte alle Pro-Funktionen frei:"));
   });
   menuLegal.addEventListener("click", () => {
     menuDropdown.style.display = "none";
@@ -3252,11 +3479,11 @@ function enableStoreUi() {
 function applyPlayTexts() {
   const terms = document.querySelector(".fw-pro-terms");
   if (terms) {
-    terms.textContent = "Abo mit automatischer Verlängerung. Die Zahlung erfolgt über dein Google-Play-Konto. " +
+    terms.textContent = tr("Abo mit automatischer Verlängerung. Die Zahlung erfolgt über dein Google-Play-Konto. " +
       "Das Abo verlängert sich automatisch um den gewählten Zeitraum zum angezeigten Preis, bis du es kündigst. " +
-      "Kündigen und verwalten kannst du das Abo jederzeit im Google Play Store unter „Zahlungen & Abos“.";
+      "Kündigen und verwalten kannst du das Abo jederzeit im Google Play Store unter „Zahlungen & Abos“.");
   }
-  $("#pro-link-eula").textContent = "Google-Play-Nutzungsbedingungen";
+  $("#pro-link-eula").textContent = tr("Google-Play-Nutzungsbedingungen");
 }
 async function initPlayBilling() {
   if (!IS_ANDROID_TWA || typeof window.getDigitalGoodsService !== "function") return;
@@ -3305,7 +3532,7 @@ if (IS_IOS_APP) {
 
 statSavingsBtn.addEventListener("click", () => {
   if (!hasProAccess()) {
-    openProPaywall("Die Ersparnis-Auswertung ist eine Pro-Funktion.");
+    openProPaywall(tr("Die Ersparnis-Auswertung ist eine Pro-Funktion."));
   }
 });
 
@@ -3316,15 +3543,17 @@ statSavingsBtn.addEventListener("click", () => {
    Vorlage zum Prüfen vor dem Versand, keine Rechtsberatung — bei einem
    Einspruch ggf. noch eine eigene Begründung ergänzen. */
 
+// Das Schreiben selbst bleibt immer deutsch: Es geht an deutsche Anbieter
+// und Behörden. Übersetzt werden nur die Hinweise in der App.
 function generateLetterPdf(entry) {
   const sender = loadSender();
   if (!sender || !sender.name || !sender.strasse || !sender.plzOrt) {
-    window.alert("Bitte zuerst deine Absenderdaten hinterlegen (Menü → Absenderdaten).");
+    window.alert(tr("Bitte zuerst deine Absenderdaten hinterlegen (Menü → Absenderdaten)."));
     openSenderModal();
     return;
   }
   if (typeof window.jspdf === "undefined") {
-    window.alert("PDF-Bibliothek konnte nicht geladen werden — bitte Internetverbindung prüfen und erneut versuchen.");
+    window.alert(tr("PDF-Bibliothek konnte nicht geladen werden — bitte Internetverbindung prüfen und erneut versuchen."));
     return;
   }
   const { jsPDF } = window.jspdf;
@@ -3381,9 +3610,9 @@ function generateLetterPdf(entry) {
   y += 9;
 
   const bodyText = isVers
-    ? `hiermit kündige ich den oben genannten Versicherungsvertrag${entry.versArt && entry.versArt !== "sonstige" ? " (" + VERS_ART_LABELS[entry.versArt] + ")" : ""} fristgerecht zum Ablauf des Versicherungsjahres${entry.ablauf && entry.fristMonate ? " (Hauptfälligkeit " + formatDate(entry.ablauf) + ")" : ""}, hilfsweise zum nächstmöglichen Zeitpunkt.\n\nBitte bestätigen Sie mir den Erhalt dieser Kündigung sowie das genaue Vertragsende schriftlich. Ein erteiltes SEPA-Lastschriftmandat widerrufe ich zum Vertragsende.`
+    ? `hiermit kündige ich den oben genannten Versicherungsvertrag${entry.versArt && entry.versArt !== "sonstige" ? " (" + VERS_ART_LABELS_DE[entry.versArt] + ")" : ""} fristgerecht zum Ablauf des Versicherungsjahres${entry.ablauf && entry.fristMonate ? " (Hauptfälligkeit " + formatDateDe(entry.ablauf) + ")" : ""}, hilfsweise zum nächstmöglichen Zeitpunkt.\n\nBitte bestätigen Sie mir den Erhalt dieser Kündigung sowie das genaue Vertragsende schriftlich. Ein erteiltes SEPA-Lastschriftmandat widerrufe ich zum Vertragsende.`
     : isAbo
-    ? `hiermit kündige ich den oben genannten Vertrag ordentlich zum nächstmöglichen Zeitpunkt${entry.deadline ? ", spätestens zum " + formatDate(entry.deadline) : ""}.\n\nBitte bestätigen Sie mir den Erhalt dieser Kündigung sowie das genaue Vertragsende schriftlich.`
+    ? `hiermit kündige ich den oben genannten Vertrag ordentlich zum nächstmöglichen Zeitpunkt${entry.deadline ? ", spätestens zum " + formatDateDe(entry.deadline) : ""}.\n\nBitte bestätigen Sie mir den Erhalt dieser Kündigung sowie das genaue Vertragsende schriftlich.`
     : `gegen den oben genannten Bescheid lege ich hiermit form- und fristgerecht Einspruch ein.\n\nEine ausführliche Begründung reiche ich gegebenenfalls gesondert nach. Ich bitte um Bestätigung des Eingangs dieses Einspruchs.`;
   const bodyLines = doc.splitTextToSize(bodyText, textWidth);
   doc.text(bodyLines, marginLeft, y);
@@ -3407,8 +3636,8 @@ function generateLetterPdf(entry) {
     doc.save(pdfName);
     return;
   }
-  showToast("📄 Schreiben wird erstellt …");
-  deliverFile(doc.output("blob"), pdfName, isAbo || isVers ? "Kündigungsschreiben" : "Einspruchsschreiben").catch((err) => {
+  showToast(tr("📄 Schreiben wird erstellt …"));
+  deliverFile(doc.output("blob"), pdfName, isAbo || isVers ? tr("Kündigungsschreiben") : tr("Einspruchsschreiben")).catch((err) => {
     console.warn("Schreiben konnte nicht geteilt werden:", err);
     // Notlösung: PDF wenigstens in der App anzeigen
     openViewer({ name: pdfName, mime: "application/pdf", dataUrl: doc.output("datauristring") });
@@ -3461,22 +3690,22 @@ const CATEGORY_KEYWORDS = {
 };
 const CATEGORY_PORTALS = {
   streaming: {
-    subLabel: "Streaming-Vergleich",
+    subLabel: tr("Unabhängiger Streaming-Vergleich"),
     verivoxUrl: "https://www.verivox.de/streaming/angebote/",
     check24Url: "https://www.check24.de/internet/streaming/",
   },
   kfz: {
-    subLabel: "Kfz-Versicherungsvergleich",
+    subLabel: tr("Unabhängiger Kfz-Versicherungsvergleich"),
     verivoxUrl: "https://www.verivox.de/kfz-versicherung/",
     check24Url: "https://www.check24.de/kfz-versicherung/",
   },
   festgeld: {
-    subLabel: "Festgeld-Vergleich",
+    subLabel: tr("Unabhängiger Festgeld-Vergleich"),
     verivoxUrl: "https://www.verivox.de/festgeld/",
     check24Url: "https://www.check24.de/festgeld/",
   },
   mobilfunk: {
-    subLabel: "Mobilfunk-Vergleich",
+    subLabel: tr("Unabhängiger Mobilfunk-Vergleich"),
     verivoxUrl: "https://www.verivox.de/handy/mobilfunk/",
     check24Url: "https://handytarife.check24.de/",
   },
@@ -3531,37 +3760,506 @@ function openComparePopup(entry) {
   const provider = isVers || isFg ? null : matchKnownProvider(entry.produkt);
   const category = isFg ? "festgeld" : isVers ? (entry.versArt === "kfz" ? "kfz" : null) : detectCategory(entry.produkt, provider);
   const searchText = isFg
-    ? "Festgeld Zinsen Vergleich " + (entry.laufzeitMonate ? entry.laufzeitMonate + " Monate" : "")
+    ? tr("Festgeld Zinsen Vergleich") + (entry.laufzeitMonate ? " " + tr("{n} Monate", { n: entry.laufzeitMonate }) : "")
     : isVers
-      ? "günstigere " + (VERS_ART_LABELS[entry.versArt] || "Versicherung") + " als " + entry.produkt
-      : "günstigere Alternative zu " + entry.produkt;
+      ? tr("günstigere {art} als {name}", { art: VERS_ART_LABELS[entry.versArt] || tr("Versicherung"), name: entry.produkt })
+      : tr("günstigere Alternative zu {name}", { name: entry.produkt });
   const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(searchText.trim())}`;
 
-  compareSubtitle.textContent = `Für: ${entry.produkt}`;
+  compareSubtitle.textContent = tr("Für: {name}", { name: entry.produkt });
   compareButtonsWrap.innerHTML = "";
 
   if (provider) {
     compareButtonsWrap.appendChild(
-      makeCompareButton({ label: provider.name, sub: "Offizielle Seite – aktuelle Tarife/Pakete", url: provider.url })
+      makeCompareButton({ label: provider.name, sub: tr("Offizielle Seite – aktuelle Tarife/Pakete"), url: provider.url })
     );
   }
   const portals = category ? CATEGORY_PORTALS[category] : null;
   if (portals) {
     compareButtonsWrap.appendChild(
-      makeCompareButton({ label: "Verivox", sub: `Unabhängiger ${portals.subLabel}`, url: portals.verivoxUrl })
+      makeCompareButton({ label: "Verivox", sub: portals.subLabel, url: portals.verivoxUrl })
     );
     compareButtonsWrap.appendChild(
-      makeCompareButton({ label: "Check24", sub: `Unabhängiger ${portals.subLabel}`, url: portals.check24Url })
+      makeCompareButton({ label: "Check24", sub: portals.subLabel, url: portals.check24Url })
     );
   }
   compareButtonsWrap.appendChild(
-    makeCompareButton({ label: "Google-Suche", sub: `"${searchText.trim()}"`, url: searchUrl })
+    makeCompareButton({ label: tr("Google-Suche"), sub: `"${searchText.trim()}"`, url: searchUrl })
   );
 
   compareOverlay.style.display = "flex";
 }
 $("#compare-close").addEventListener("click", () => { compareOverlay.style.display = "none"; });
 compareOverlay.addEventListener("mousedown", (e) => { if (e.target === compareOverlay) compareOverlay.style.display = "none"; });
+
+
+/* ---------- Zugangsdaten-Dialog ---------- */
+const zugangOverlay = $("#zugang-overlay");
+const zugangView = $("#zugang-view");
+const zugangForm = $("#zugang-form");
+const zugangError = $("#zugang-error");
+const zugangShowPw = $("#zugang-show-pw");
+const zugangRevealBtn = $("#zugang-reveal");
+let zugangEntryId = null;
+let zugangPlainCache = null; // nur solange der Dialog offen ist
+let zugangRevealTimer = null;
+let clipboardClearTimer = null;
+
+function zugangEntry() { return entries.find((e) => e.id === zugangEntryId) || null; }
+function maskZugangPw() {
+  clearTimeout(zugangRevealTimer);
+  zugangShowPw.textContent = zugangPlainCache && zugangPlainCache.passwort ? "••••••••" : "—";
+  zugangRevealBtn.textContent = tr("Anzeigen");
+  zugangRevealBtn.setAttribute("aria-pressed", "false");
+}
+function showZugangView() {
+  const z = zugangPlainCache || { login: "", passwort: "", url: "" };
+  zugangForm.style.display = "none";
+  zugangView.style.display = "block";
+  $("#zugang-show-login").textContent = z.login || "—";
+  $("#zugang-copy-login").style.display = z.login ? "" : "none";
+  $("#zugang-row-pw").style.display = z.passwort ? "" : "none";
+  $("#zugang-show-url").textContent = z.url || "—";
+  $("#zugang-row-url").style.display = z.url ? "" : "none";
+  $("#zugang-open-url").style.display = zugangUrlForOpen(z.url) ? "" : "none";
+  maskZugangPw();
+}
+function showZugangForm(errorText) {
+  const z = zugangPlainCache || { login: "", passwort: "", url: "" };
+  zugangView.style.display = "none";
+  zugangForm.style.display = "block";
+  $("#zugang-edit-login").value = z.login;
+  $("#zugang-edit-pw").value = z.passwort;
+  $("#zugang-edit-url").value = z.url;
+  $("#zugang-edit-pw").classList.remove("is-revealed");
+  document.querySelectorAll('.fw-secret-toggle[data-target="zugang-edit-pw"]').forEach((b) => { b.textContent = tr("Anzeigen"); b.setAttribute("aria-pressed", "false"); });
+  zugangError.textContent = errorText || "";
+  zugangError.style.display = errorText ? "block" : "none";
+  $("#zugang-cancel").textContent = zugangPlainCache ? tr("Abbrechen") : tr("Schließen");
+}
+async function openZugangDialog(id) {
+  zugangEntryId = id;
+  zugangPlainCache = null;
+  const entry = zugangEntry();
+  if (!entry) return;
+  $("#zugang-sub").textContent = entry.produkt;
+  if (!vaultAvailable()) {
+    zugangPlainCache = null;
+    showZugangForm(tr("Zugangsdaten können hier nicht sicher gespeichert werden (z. B. im privaten Modus oder ohne https)."));
+    $("#zugang-save").disabled = true;
+    zugangOverlay.style.display = "flex";
+    return;
+  }
+  $("#zugang-save").disabled = false;
+  if (entry.zugang) {
+    try {
+      zugangPlainCache = await decryptZugang(entry.zugang);
+      showZugangView();
+    } catch (err) {
+      console.warn("Zugangsdaten nicht lesbar:", err);
+      zugangPlainCache = null;
+      showZugangForm(tr("Die gespeicherten Zugangsdaten lassen sich auf diesem Gerät nicht mehr entschlüsseln (z. B. nach dem Löschen der App-Daten). Bitte neu eingeben."));
+    }
+  } else {
+    showZugangForm("");
+  }
+  zugangOverlay.style.display = "flex";
+}
+function closeZugangDialog() {
+  zugangOverlay.style.display = "none";
+  clearTimeout(zugangRevealTimer);
+  zugangPlainCache = null;
+  zugangEntryId = null;
+  // Klartext aus dem DOM entfernen
+  ["#zugang-show-login", "#zugang-show-url"].forEach((sel) => { $(sel).textContent = ""; });
+  zugangShowPw.textContent = "••••••••";
+  ["#zugang-edit-login", "#zugang-edit-pw", "#zugang-edit-url"].forEach((sel) => { $(sel).value = ""; });
+}
+async function copySecret(text, label, isPassword) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(isPassword ? tr("{label} kopiert – wird in 60 s aus der Zwischenablage entfernt", { label }) : tr("{label} kopiert", { label }));
+    if (isPassword) {
+      clearTimeout(clipboardClearTimer);
+      clipboardClearTimer = setTimeout(() => {
+        if (document.hasFocus()) navigator.clipboard.writeText("").catch(() => {});
+      }, 60000);
+    }
+  } catch (e) {
+    showToast(tr("Kopieren nicht möglich – bitte Text markieren"));
+  }
+}
+
+$("#zugang-close").addEventListener("click", closeZugangDialog);
+zugangOverlay.addEventListener("mousedown", (e) => { if (e.target === zugangOverlay) closeZugangDialog(); });
+zugangRevealBtn.addEventListener("click", () => {
+  if (!zugangPlainCache || !zugangPlainCache.passwort) return;
+  if (zugangRevealBtn.getAttribute("aria-pressed") === "true") { maskZugangPw(); return; }
+  zugangShowPw.textContent = zugangPlainCache.passwort;
+  zugangRevealBtn.textContent = tr("Verbergen");
+  zugangRevealBtn.setAttribute("aria-pressed", "true");
+  clearTimeout(zugangRevealTimer);
+  zugangRevealTimer = setTimeout(maskZugangPw, 30000);
+});
+$("#zugang-copy-login").addEventListener("click", () => { if (zugangPlainCache) copySecret(zugangPlainCache.login, tr("Login"), false); });
+$("#zugang-copy-pw").addEventListener("click", () => { if (zugangPlainCache) copySecret(zugangPlainCache.passwort, tr("Passwort"), true); });
+$("#zugang-open-url").addEventListener("click", () => {
+  const url = zugangPlainCache && zugangUrlForOpen(zugangPlainCache.url);
+  if (url) openExternal(url);
+});
+$("#zugang-edit").addEventListener("click", () => showZugangForm(""));
+$("#zugang-cancel").addEventListener("click", () => {
+  if (zugangPlainCache) showZugangView(); else closeZugangDialog();
+});
+$("#zugang-remove").addEventListener("click", () => {
+  const entry = zugangEntry();
+  if (!entry) return;
+  if (!confirm(tr("Zugangsdaten für \"{name}\" wirklich entfernen?", { name: entry.produkt }))) return;
+  delete entry.zugang;
+  saveEntries(entries);
+  render();
+  closeZugangDialog();
+  showToast(tr("Zugangsdaten entfernt"));
+});
+zugangForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const entry = zugangEntry();
+  if (!entry) return;
+  const plain = cleanZugang({ login: $("#zugang-edit-login").value, passwort: $("#zugang-edit-pw").value, url: $("#zugang-edit-url").value });
+  if (!plain) {
+    if (entry.zugang) {
+      delete entry.zugang;
+      saveEntries(entries);
+      render();
+      showToast(tr("Zugangsdaten entfernt"));
+    }
+    closeZugangDialog();
+    return;
+  }
+  const saveBtnZ = $("#zugang-save");
+  saveBtnZ.disabled = true;
+  try {
+    entry.zugang = await encryptZugang(plain);
+    if (!saveEntries(entries)) throw new Error("Speichern fehlgeschlagen");
+    zugangPlainCache = plain;
+    render();
+    showZugangView();
+    showToast(tr("Zugangsdaten verschlüsselt gespeichert"));
+  } catch (err) {
+    console.warn("Zugangsdaten speichern fehlgeschlagen:", err);
+    zugangError.textContent = tr("Speichern nicht möglich – Zugangsdaten können auf diesem Gerät nicht sicher abgelegt werden.");
+    zugangError.style.display = "block";
+  } finally {
+    saveBtnZ.disabled = false;
+  }
+});
+// App in den Hintergrund: Passwort wieder verdecken und Dialog schließen
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && zugangOverlay.style.display !== "none") closeZugangDialog();
+});
+
+/* =========================================================
+   Bedienungshilfen
+   - Design (Automatisch/Hell/Dunkel), Kontrast, Textgröße, Bewegung
+   - Dialoge für Screenreader (Fokus, Escape, Hintergrund sperren)
+   - Tastaturbedienung der Art-Auswahl, ARIA-Zustände
+   ========================================================= */
+const A11Y_KEY = "fw_a11y";
+const A11Y_DEFAULTS = { theme: "auto", contrast: "auto", textSize: "auto", motion: "auto" };
+const IS_IOS_DEVICE = IS_IOS_APP || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const StatusBarPlugin = IS_IOS_APP ? nativePlugin("StatusBar") : null;
+
+function loadA11y() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(A11Y_KEY) || "{}");
+    const out = { ...A11Y_DEFAULTS };
+    if (["auto", "light", "dark"].includes(raw.theme)) out.theme = raw.theme;
+    if (["auto", "normal", "more"].includes(raw.contrast)) out.contrast = raw.contrast;
+    if (raw.textSize === "auto" || (Number(raw.textSize) >= 0.85 && Number(raw.textSize) <= 1.6)) out.textSize = String(raw.textSize);
+    if (["auto", "reduce"].includes(raw.motion)) out.motion = raw.motion;
+    return out;
+  } catch (e) {
+    return { ...A11Y_DEFAULTS };
+  }
+}
+function saveA11y(settings) {
+  try { localStorage.setItem(A11Y_KEY, JSON.stringify(settings)); } catch (e) { /* privater Modus o. ä. */ }
+}
+let a11ySettings = loadA11y();
+
+function mq(query) { return !!(window.matchMedia && window.matchMedia(query).matches); }
+
+// iPhone: „Automatisch“ übernimmt die Textgröße aus Einstellungen > Anzeige & Helligkeit > Textgröße
+// (Dynamic Type). Standard ist 17 pt -> Faktor 1. Android/Chrome skaliert selbst nach der Systemschrift.
+function systemTextScale() {
+  if (!IS_IOS_DEVICE || !document.body) return 1;
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;font:-apple-system-body";
+  probe.textContent = "A";
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  if (!px || !isFinite(px)) return 1;
+  return Math.min(1.6, Math.max(0.85, Math.round((px / 17) * 100) / 100));
+}
+
+function resolvedA11y() {
+  const s = a11ySettings;
+  return {
+    theme: s.theme === "auto" ? (mq("(prefers-color-scheme: dark)") ? "dark" : "light") : s.theme,
+    contrast: s.contrast === "auto" ? (mq("(prefers-contrast: more)") ? "more" : "normal") : s.contrast,
+    motion: s.motion === "reduce" || mq("(prefers-reduced-motion: reduce)") ? "reduce" : "auto",
+    textSize: s.textSize === "auto" ? systemTextScale() : Number(s.textSize),
+  };
+}
+
+function applyA11y() {
+  const r = resolvedA11y();
+  const root = document.documentElement;
+  root.setAttribute("data-theme", r.theme);
+  root.setAttribute("data-contrast", r.contrast);
+  root.setAttribute("data-motion", r.motion);
+  root.style.setProperty("--fs", String(r.textSize));
+  root.setAttribute("data-text", r.textSize >= 1.25 ? "large" : "normal");
+  // Browser-/Systemleiste (Android-Chrome, installierte PWA)
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", r.theme === "dark" ? (r.contrast === "more" ? "#000000" : "#171E27") : "#1D2B3A");
+  // iOS-App: Uhrzeit/Akku in der Statusleiste hell auf dunklem Design, dunkel auf hellem
+  if (StatusBarPlugin) {
+    try {
+      Promise.resolve(StatusBarPlugin.setStyle({ style: r.theme === "dark" ? "DARK" : "LIGHT" })).catch(() => {});
+    } catch (e) { /* ältere App-Version ohne StatusBar-Plugin */ }
+  }
+  updateA11yDialogInfo(r);
+}
+
+// Systemänderungen live übernehmen (z. B. Dunkelmodus nach Sonnenuntergang)
+["(prefers-color-scheme: dark)", "(prefers-contrast: more)", "(prefers-reduced-motion: reduce)"].forEach((q) => {
+  if (!window.matchMedia) return;
+  const m = window.matchMedia(q);
+  if (typeof m.addEventListener === "function") m.addEventListener("change", applyA11y);
+  else if (typeof m.addListener === "function") m.addListener(applyA11y);
+});
+// Dynamic Type kann sich ändern, während die App im Hintergrund ist
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && a11ySettings.textSize === "auto") applyA11y();
+});
+
+const a11yOverlay = $("#a11y-overlay");
+function syncA11yRadios() {
+  const map = { "a11y-theme": a11ySettings.theme, "a11y-contrast": a11ySettings.contrast, "a11y-text": a11ySettings.textSize, "a11y-motion": a11ySettings.motion };
+  Object.entries(map).forEach(([name, value]) => {
+    document.querySelectorAll(`input[name="${name}"]`).forEach((inp) => { inp.checked = inp.value === String(value); });
+  });
+}
+function updateA11yDialogInfo(r) {
+  const info = $("#a11y-system");
+  if (!info) return;
+  const sys = [
+    mq("(prefers-color-scheme: dark)") ? tr("dunkel") : tr("hell"),
+    mq("(prefers-contrast: more)") ? tr("hoher Kontrast") : tr("normaler Kontrast"),
+    mq("(prefers-reduced-motion: reduce)") ? tr("Bewegung reduziert") : tr("Animationen an"),
+  ];
+  info.textContent = tr("Dein System meldet gerade: {sys}.", { sys: sys.join(" · ") });
+  const hint = $("#a11y-text-hint");
+  if (hint) {
+    hint.textContent = IS_IOS_DEVICE
+      ? tr("„Automatisch“ folgt der Textgröße in den iPhone-Einstellungen (aktuell {pct} %).", { pct: Math.round(r.textSize * 100) })
+      : tr("„Automatisch“ nutzt die Schriftgröße deines Geräts.");
+  }
+}
+function openA11ySettings() {
+  menuDropdown.style.display = "none";
+  menuBtn.setAttribute("aria-expanded", "false");
+  syncA11yRadios();
+  updateA11yDialogInfo(resolvedA11y());
+  a11yOverlay.style.display = "flex";
+}
+function closeA11ySettings() { a11yOverlay.style.display = "none"; }
+$("#menu-a11y").addEventListener("click", openA11ySettings);
+
+/* ---- Sprache / Language ---- */
+const langOverlay = $("#lang-overlay");
+function openLangDialog() {
+  menuDropdown.style.display = "none";
+  menuBtn.setAttribute("aria-expanded", "false");
+  const pref = window.FW_LANG_PREF || "auto";
+  document.querySelectorAll('input[name="fw-lang"]').forEach((inp) => { inp.checked = inp.value === pref; });
+  langOverlay.style.display = "flex";
+}
+function closeLangDialog() { langOverlay.style.display = "none"; }
+$("#menu-lang").addEventListener("click", openLangDialog);
+$("#lang-close").addEventListener("click", closeLangDialog);
+$("#lang-cancel").addEventListener("click", closeLangDialog);
+langOverlay.addEventListener("mousedown", (e) => { if (e.target === langOverlay) closeLangDialog(); });
+$("#lang-apply").addEventListener("click", () => {
+  const sel = document.querySelector('input[name="fw-lang"]:checked');
+  const value = sel ? sel.value : "auto";
+  if (value === (window.FW_LANG_PREF || "auto")) { closeLangDialog(); return; }
+  if (typeof window.fwSetLang === "function") window.fwSetLang(value);
+  else closeLangDialog();
+});
+$("#a11y-close").addEventListener("click", closeA11ySettings);
+$("#a11y-done").addEventListener("click", closeA11ySettings);
+a11yOverlay.addEventListener("mousedown", (e) => { if (e.target === a11yOverlay) closeA11ySettings(); });
+$("#a11y-reset").addEventListener("click", () => {
+  a11ySettings = { ...A11Y_DEFAULTS };
+  saveA11y(a11ySettings);
+  syncA11yRadios();
+  applyA11y();
+  showToast(tr("Darstellung zurückgesetzt"));
+});
+a11yOverlay.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t || t.type !== "radio") return;
+  const key = { "a11y-theme": "theme", "a11y-contrast": "contrast", "a11y-text": "textSize", "a11y-motion": "motion" }[t.name];
+  if (!key) return;
+  a11ySettings = { ...a11ySettings, [key]: t.value };
+  saveA11y(a11ySettings);
+  applyA11y();
+});
+
+/* ---- Dialoge: Rolle, Fokus, Escape, Hintergrund sperren ---- */
+const dialogStack = [];
+const dialogReturnFocus = new Map();
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isShown(el) { return el && el.style.display !== "none" && el.getClientRects().length > 0; }
+function updateInert() {
+  const top = dialogStack[dialogStack.length - 1];
+  Array.from(document.body.children).forEach((el) => {
+    if (el.tagName === "SCRIPT" || el.id === "fw-toast") return;
+    const shouldBeInert = !!top && el !== top;
+    if (shouldBeInert) { el.setAttribute("inert", ""); el.setAttribute("aria-hidden", "true"); }
+    else { el.removeAttribute("inert"); el.removeAttribute("aria-hidden"); }
+  });
+}
+function onDialogShown(ov) {
+  if (dialogStack.includes(ov)) return;
+  dialogReturnFocus.set(ov, document.activeElement);
+  dialogStack.push(ov);
+  updateInert();
+  const box = ov.querySelector(".fw-modal, .fw-viewer-box");
+  const title = box && box.querySelector(".fw-modal-title");
+  // Erst den Titel ansagen lassen (VoiceOver/TalkBack), dann kann man weiterwischen
+  const target = title || (box && box.querySelector(FOCUSABLE));
+  if (target) {
+    if (target === title) title.setAttribute("tabindex", "-1");
+    setTimeout(() => {
+      // Hat der Dialog selbst schon ein Feld fokussiert (z. B. „Produkt“), nichts ändern
+      if (ov.contains(document.activeElement)) return;
+      try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+    }, 30);
+  }
+}
+function onDialogHidden(ov) {
+  const i = dialogStack.indexOf(ov);
+  if (i === -1) return;
+  dialogStack.splice(i, 1);
+  updateInert();
+  let back = dialogReturnFocus.get(ov);
+  dialogReturnFocus.delete(ov);
+  // Kam der Dialog aus dem (inzwischen geschlossenen) Menü, zurück auf den Menü-Knopf
+  if (back && back.closest && back.closest("#menu-dropdown")) back = menuBtn;
+  if (back && document.contains(back) && typeof back.focus === "function" && back.getClientRects().length > 0) {
+    try { back.focus({ preventScroll: true }); } catch (e) { /* egal */ }
+  }
+}
+function closeTopDialog() {
+  const top = dialogStack[dialogStack.length - 1];
+  if (!top) return false;
+  const closer = Array.from(top.querySelectorAll(
+    '.fw-viewer-close, [id$="-close"], [id$="-cancel"], #btn-cancel, #pro-close-active'
+  )).find((b) => isShown(b) || b.offsetParent !== null);
+  if (closer) { closer.click(); return true; }
+  return false;
+}
+function initDialogs() {
+  document.querySelectorAll(".fw-overlay, .fw-viewer-overlay").forEach((ov) => {
+    const box = ov.querySelector(".fw-modal, .fw-viewer-box");
+    if (box) {
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      const title = box.querySelector(".fw-modal-title");
+      if (title) {
+        if (!title.id) title.id = `${ov.id || "dlg"}-title`;
+        box.setAttribute("aria-labelledby", title.id);
+      } else if (ov.id === "fw-viewer-overlay") {
+        box.setAttribute("aria-label", tr("Beleg"));
+      }
+    }
+    new MutationObserver(() => {
+      if (ov.style.display !== "none") onDialogShown(ov); else onDialogHidden(ov);
+    }).observe(ov, { attributes: true, attributeFilter: ["style"] });
+  });
+  document.addEventListener("keydown", (e) => {
+    const top = dialogStack[dialogStack.length - 1];
+    if (!top) return;
+    if (e.key === "Escape") {
+      if (closeTopDialog()) e.preventDefault();
+      return;
+    }
+    if (e.key === "Tab") {
+      const items = Array.from(top.querySelectorAll(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !top.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && (document.activeElement === last || !top.contains(document.activeElement))) { first.focus(); e.preventDefault(); }
+    }
+  });
+}
+
+/* ---- ARIA-Zustände aus den vorhandenen CSS-Klassen ableiten ---- */
+function syncAriaState(el) {
+  if (el.classList.contains("fw-type-opt")) {
+    el.setAttribute("aria-checked", String(el.classList.contains("active")));
+  } else if (el.classList.contains("fw-tab")) {
+    el.setAttribute("aria-pressed", String(el.classList.contains("active")));
+  } else if (el.classList.contains("fw-plan")) {
+    el.setAttribute("aria-pressed", String(el.classList.contains("is-selected")));
+  }
+}
+function initAriaStates() {
+  document.querySelectorAll(".fw-type-opt").forEach((opt) => {
+    opt.setAttribute("role", "radio");
+    opt.setAttribute("tabindex", "0");
+    opt.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); opt.click(); }
+      if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key)) {
+        const all = Array.from(document.querySelectorAll(".fw-type-opt")).filter((o) => o.getClientRects().length > 0);
+        const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+        const next = all[(all.indexOf(opt) + step + all.length) % all.length];
+        if (next) { e.preventDefault(); next.focus(); }
+      }
+    });
+  });
+  document.querySelectorAll(".fw-type-opt, .fw-tab, .fw-plan").forEach(syncAriaState);
+  new MutationObserver((muts) => {
+    muts.forEach((m) => { if (m.target.nodeType === 1) syncAriaState(m.target); });
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+}
+
+/* ---- Deko-Emojis am Textanfang nicht vorlesen („Schild Garantie-Archiv“) ---- */
+function hideLeadingEmoji(root) {
+  const re = /^(\s*)((?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:️|‍(?:\p{Extended_Pictographic}))*\s*)/u;
+  root.querySelectorAll("button, label, .fw-label, .fw-stat-label, .fw-modal-title").forEach((el) => {
+    const first = el.firstChild;
+    if (!first || first.nodeType !== 3) return;
+    const m = first.nodeValue.match(re);
+    if (!m) return;
+    const span = document.createElement("span");
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = m[2];
+    first.nodeValue = first.nodeValue.slice(m[0].length);
+    el.insertBefore(span, first);
+  });
+}
+
+try { initDialogs(); } catch (e) { console.warn("Dialog-Hilfen:", e); }
+try { initAriaStates(); } catch (e) { console.warn("ARIA-Hilfen:", e); }
+try { hideLeadingEmoji(document); } catch (e) { /* ältere Browser ohne Unicode-Properties */ }
+applyA11y();
 
 /* ---------- Service Worker registrieren ---------- */
 
