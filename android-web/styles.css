@@ -992,3 +992,43 @@ body{
 /* Lange Wörter (z. B. Armenisch) dürfen das Kategorie-Raster nicht verbreitern */
 .fw-type-opt{ min-width: 0; padding-left: 3px; padding-right: 3px; overflow-wrap: anywhere; }
 :lang(hy) .fw-type-opt{ font-size: calc(11px * var(--fs)); }
+
+/* =========================================================
+   Arabisch: Schreibrichtung von rechts nach links
+   (dir="rtl" setzt i18n.js; Flex/Grid spiegeln sich von selbst)
+   ========================================================= */
+:root:lang(ar){
+  --font-display: "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font-mono: "JetBrains Mono", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+}
+/* Buchstabenabstand reißt die verbundene arabische Schrift auseinander */
+:root:lang(ar) *{ letter-spacing: 0 !important; }
+/* Stempel: arabische Schrift wirkt kleiner als lateinische Großbuchstaben */
+:root:lang(ar) .fw-stamp text:last-of-type{ font-size: 9.5px; }
+[dir="rtl"] .fw-menu-dropdown{ right: auto; left: 0; }
+[dir="rtl"] .fw-menu-item,
+[dir="rtl"] .fw-compare-btn,
+[dir="rtl"] .fw-stat-clickable,
+[dir="rtl"] .fw-plan{ text-align: right; }
+[dir="rtl"] .fw-fab{ right: auto; left: 18px; }
+[dir="rtl"] .fw-viewer-close{ right: auto; left: 8px; }
+[dir="rtl"] .fw-page-thumb-num{ left: auto; right: 2px; }
+[dir="rtl"] .fw-page-thumb-remove{ right: auto; left: -9px; }
+[dir="rtl"] .fw-type-opt .fw-pro-badge{ margin-left: 0; margin-right: 4px; }
+[dir="rtl"] .fw-pro-list{ padding-left: 0; padding-right: 18px; }
+[dir="rtl"] .fw-zugang-box summary::after{ margin-left: 0; margin-right: auto; }
+[dir="rtl"] .fw-compare-arrow{ transform: scaleX(-1); }
+/* Eigene Texte (oft deutsch) nach ihrem Inhalt ausrichten, rechtsbündig lassen */
+[dir="rtl"] .fw-produkt,
+[dir="rtl"] .fw-notiz,
+[dir="rtl"] .fw-input:not(select),
+[dir="rtl"] .fw-textarea{ unicode-bidi: plaintext; text-align: right; }
+/* Technische Angaben immer von links nach rechts */
+[dir="rtl"] #input-iban,
+[dir="rtl"] #input-zugang-login,
+[dir="rtl"] #input-zugang-pw,
+[dir="rtl"] #input-zugang-url,
+[dir="rtl"] #zugang-edit-login,
+[dir="rtl"] #zugang-edit-pw,
+[dir="rtl"] #zugang-edit-url{ direction: ltr; }
+[dir="rtl"] .fw-zugang-value{ unicode-bidi: plaintext; text-align: right; }

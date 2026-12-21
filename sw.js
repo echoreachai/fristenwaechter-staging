@@ -1,4 +1,4 @@
-const CACHE_NAME = "fristen-waechter-v12";
+const CACHE_NAME = "fristen-waechter-v13";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -67,6 +67,7 @@ const SW_TEXTS = {
   el: "Άνοιξε την εφαρμογή για να δεις αν λήγει σύντομα κάποια προθεσμία.",
   uk: "Відкрийте застосунок, щоб перевірити, чи не спливає якийсь строк.",
   hy: "Բացեք հավելվածը՝ ստուգելու, թե արդյոք որևէ ժամկետ շուտով լրանում է։",
+  ar: "افتح التطبيق للتحقق مما إذا كانت هناك مهلة تنتهي قريبًا.",
 };
 
 async function checkDeadlinesAndNotify() {
