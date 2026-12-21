@@ -7,8 +7,13 @@
 const tr = typeof window.fwT === "function"
   ? window.fwT
   : (s, p) => (p ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m)) : String(s));
-const FW_LANG = window.FW_LANG === "en" ? "en" : "de";
-const FW_LOCALE = FW_LANG === "en" ? "en-GB" : "de-DE";
+const FW_LOCALES = { de: "de-DE", en: "en-GB", es: "es-ES", el: "el-GR", uk: "uk-UA", hy: "hy-AM" };
+const FW_LANG = FW_LOCALES[window.FW_LANG] ? window.FW_LANG : "de";
+// Manche Browser/WebViews (u. a. Chromium) haben keine armenischen Formate und
+// würden sonst auf ISO-Datum und Dezimalpunkt zurückfallen -> deutsches Format,
+// das den armenischen Gewohnheiten entspricht (31.12.2026, 12,50 €).
+const FW_LOCALE_OK = (() => { try { return Intl.DateTimeFormat.supportedLocalesOf(FW_LOCALES[FW_LANG]).length > 0; } catch (e) { return false; } })();
+const FW_LOCALE = FW_LOCALE_OK ? FW_LOCALES[FW_LANG] : "de-DE";
 // Statische Texte aus index.html übersetzen – VOR allem anderen, weil
 // hideLeadingEmoji() & Co. die Textknoten später umbauen.
 try { if (typeof window.fwTranslateDom === "function") window.fwTranslateDom(document); } catch (e) { console.warn("Übersetzung:", e); }
@@ -34,7 +39,7 @@ const IMPRINT_URL = "https://echoreachai.github.io/fristenwaechter/impressum.htm
 
 // Stand der iOS-Webdateien — steht unten im Menü, damit man in TestFlight
 // sofort sieht, ob der neue Build läuft.
-const APP_WEB_VERSION = "2026-12-19a";
+const APP_WEB_VERSION = "2026-12-21a";
 
 // In der iOS-App stellt die Capacitor-Bridge nur window.Capacitor.nativePromise
 // bereit. Capacitor.registerPlugin() gibt es dort NICHT — das kommt aus dem
@@ -1271,7 +1276,8 @@ function sanitizeImportedEntry(raw) {
 }
 
 function formatEuro(amount) {
-  return new Intl.NumberFormat(FW_LOCALE, { style: "currency", currency: "EUR" }).format(amount);
+  // narrowSymbol: sonst steht im Ukrainischen "EUR" statt "€"
+  return new Intl.NumberFormat(FW_LOCALE, { style: "currency", currency: "EUR", currencyDisplay: "narrowSymbol" }).format(amount);
 }
 
 /* ---------- Speicherung (localStorage) ---------- */
@@ -1499,7 +1505,7 @@ function sortEntries(list, mode) {
   } else if (mode === "created-desc") {
     sorted.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
   } else if (mode === "alpha") {
-    sorted.sort((a, b) => a.produkt.localeCompare(b.produkt, "de", { sensitivity: "base" }));
+    sorted.sort((a, b) => a.produkt.localeCompare(b.produkt, FW_LOCALE, { sensitivity: "base" }));
   } else {
     // deadline-asc (Standard): offene Einträge zuerst nach Frist, erledigte ans Ende
     sorted.sort((a, b) => {
@@ -1584,22 +1590,24 @@ function stampSVG(status, dleft) {
   const meta = STATUS_META[status];
   let big = "", small = "";
   if (status === "erledigt") { big = "OK"; small = tr("ERLEDIGT"); }
-  else if (status === "abgelaufen") { big = String(Math.abs(dleft)); small = tr("TAGE ÜBERFÄLLIG"); }
+  else if (status === "abgelaufen") { big = String(Math.abs(dleft)); small = tr(dleft === -1 ? "TAG ÜBERFÄLLIG" : "TAGE ÜBERFÄLLIG", { n: Math.abs(dleft) }); }
   else if (dleft > 365) {
     // Lange Laufzeiten (v. a. Garantien) in Monaten, damit die Zahl in den Stempel passt.
     const months = Math.floor(dleft / 30.44);
-    big = String(months); small = tr("MONATE ÜBRIG");
+    big = String(months); small = tr("MONATE ÜBRIG", { n: months });
   }
   else if (dleft === 0) { big = "0"; small = tr("HEUTE FÄLLIG"); }
-  else { big = String(dleft); small = dleft === 1 ? tr("TAG ÜBRIG") : tr("TAGE ÜBRIG"); }
+  else { big = String(dleft); small = dleft === 1 ? tr("TAG ÜBRIG") : tr("TAGE ÜBRIG", { n: dleft }); }
   const fontSize = big.length > 3 ? 16 : big.length > 2 ? 20 : 26;
+  // Lange Übersetzungen verkleinern, damit sie im inneren Kreis bleiben
+  const smallSize = small.length > 14 ? (7.2 * 14 / small.length).toFixed(1) : 7.2;
   return `
   <svg viewBox="0 0 100 100" width="70" height="70" class="fw-stamp" aria-hidden="true">
     <g transform="rotate(-9 50 50)">
       <circle cx="50" cy="50" r="46" fill="none" stroke="${meta.color}" stroke-width="2.5" stroke-dasharray="3 3" opacity="0.85"/>
       <circle cx="50" cy="50" r="38" fill="none" stroke="${meta.color}" stroke-width="1.4" opacity="0.9"/>
       <text x="50" y="48" text-anchor="middle" font-size="${fontSize}" font-weight="800" fill="${meta.color}" font-family="var(--font-mono)">${big}</text>
-      <text x="50" y="66" text-anchor="middle" font-size="7.2" font-weight="700" letter-spacing="0.5" fill="${meta.color}" font-family="var(--font-mono)">${small}</text>
+      <text x="50" y="66" text-anchor="middle" font-size="${smallSize}" font-weight="700" letter-spacing="0.5" fill="${meta.color}" font-family="var(--font-mono)">${small}</text>
     </g>
   </svg>`;
 }
@@ -3455,7 +3463,7 @@ $("#pro-manage").addEventListener("click", async () => {
   }
 });
 
-$("#pro-link-eula").addEventListener("click", () => openExternal(IS_ANDROID_TWA ? `https://play.google.com/intl/${FW_LANG}/about/play-terms/` : APPLE_EULA_URL));
+$("#pro-link-eula").addEventListener("click", () => openExternal(IS_ANDROID_TWA ? `https://play.google.com/intl/${FW_LANG === "hy" ? "en" : FW_LANG}/about/play-terms/` : APPLE_EULA_URL));
 $("#pro-link-privacy").addEventListener("click", () => openExternal(PRIVACY_URL));
 
 $("#menu-version").textContent = `Version ${APP_WEB_VERSION}${IS_IOS_APP ? " · iOS" : IS_ANDROID_TWA ? " · Android" : ""}`;

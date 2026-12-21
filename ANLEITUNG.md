@@ -1,3 +1,24 @@
+# Fristen-Wächter – Spanisch, Griechisch, Ukrainisch, Armenisch (Web 2026-12-21a)
+
+## Was neu ist
+- Vier weitere Sprachen im Menü „🌐 Sprache / Language“. Geräte in diesen Sprachen
+  schalten bei „Automatisch“ von selbst um.
+- Richtige Mehrzahlformen je Sprache (z. B. ukrainisch 1 день, 2 дні, 5 днів).
+- Korrektur in allen Sprachen: Stempel zeigt „1 TAG ÜBERFÄLLIG“ statt „1 TAGE ÜBERFÄLLIG“.
+- Service Worker: Cache `v12`.
+
+## Vor dem Live-Gang
+- Übersetzungen von Muttersprachlern gegenlesen lassen, vor allem Fristen, Kündigung
+  und den Pro-Kauf (Texte stehen in `i18n.js`).
+- Auf echten Geräten testen, besonders „Automatisch“ in der iOS-App.
+
+## Übernehmen
+Live-Repo: i18n.js, index.html, app.js, styles.css, sw.js sowie index.html, app.js und
+styles.css aus android-web/ und ios-web/. Der iOS-Workflow muss `i18n.js` nach `www/`
+kopieren (siehe unten).
+
+---
+
 # Fristen-Wächter – Englisch, CSP & Zugangsdaten für iOS (Web 2026-12-19a)
 
 ## Was neu ist
