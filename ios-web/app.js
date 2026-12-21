@@ -7,13 +7,25 @@
 const tr = typeof window.fwT === "function"
   ? window.fwT
   : (s, p) => (p ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m)) : String(s));
-const FW_LOCALES = { de: "de-DE", en: "en-GB", es: "es-ES", el: "el-GR", uk: "uk-UA", hy: "hy-AM" };
+const FW_LOCALES = { de: "de-DE", en: "en-GB", es: "es-ES", el: "el-GR", uk: "uk-UA", hy: "hy-AM", ar: "ar-u-nu-latn" }; // Arabisch mit Ziffern 0–9
 const FW_LANG = FW_LOCALES[window.FW_LANG] ? window.FW_LANG : "de";
 // Manche Browser/WebViews (u. a. Chromium) haben keine armenischen Formate und
 // würden sonst auf ISO-Datum und Dezimalpunkt zurückfallen -> deutsches Format,
 // das den armenischen Gewohnheiten entspricht (31.12.2026, 12,50 €).
 const FW_LOCALE_OK = (() => { try { return Intl.DateTimeFormat.supportedLocalesOf(FW_LOCALES[FW_LANG]).length > 0; } catch (e) { return false; } })();
 const FW_LOCALE = FW_LOCALE_OK ? FW_LOCALES[FW_LANG] : "de-DE";
+// Sprachen mit Dezimalpunkt und Tausenderkomma (10,000.50)
+const FW_DECIMAL_POINT = FW_LANG === "en" || FW_LANG === "ar";
+// Arabische/persische Ziffern in 0–9 umwandeln
+function toLatinDigits(s) {
+  return String(s || "").replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) & 15));
+}
+// … samt arabischem Dezimal-, Tausenderzeichen und Komma (٤٩٫٩٠ -> 49.90)
+function toLatinNumber(s) {
+  return toLatinDigits(s).replace(/\u066B/g, ".").replace(/[\u066C\u060C]/g, ",");
+}
+// Kennnummern/IBAN in RTL-Sprachen als zusammenhängenden LTR-Block anzeigen
+const ltrText = (s) => (document.documentElement.dir === "rtl" ? `\u2066${s}\u2069` : s);
 // Statische Texte aus index.html übersetzen – VOR allem anderen, weil
 // hideLeadingEmoji() & Co. die Textknoten später umbauen.
 try { if (typeof window.fwTranslateDom === "function") window.fwTranslateDom(document); } catch (e) { console.warn("Übersetzung:", e); }
@@ -39,7 +51,7 @@ const IMPRINT_URL = "https://echoreachai.github.io/fristenwaechter/impressum.htm
 
 // Stand der iOS-Webdateien — steht unten im Menü, damit man in TestFlight
 // sofort sieht, ob der neue Build läuft.
-const APP_WEB_VERSION = "2026-12-21a";
+const APP_WEB_VERSION = "2026-12-21b";
 
 // In der iOS-App stellt die Capacitor-Bridge nur window.Capacitor.nativePromise
 // bereit. Capacitor.registerPlugin() gibt es dort NICHT — das kommt aus dem
@@ -488,13 +500,13 @@ function parseDateFromText(text, type) {
 // type="number" nimmt in manchen iOS-Versionen das deutsche Komma nicht an.
 // Akzeptiert: 49,90 · 49.90 · 1.234,56 · 1,234.56 · 49 · "49,90 €"
 function parseBetragInput(raw) {
-  let s = String(raw || "").replace(/[€\s]/g, "").replace(/eur$/i, "");
+  let s = toLatinNumber(raw).replace(/[€\s]/g, "").replace(/eur$/i, "");
   if (!s) return null;
   const lastComma = s.lastIndexOf(","), lastDot = s.lastIndexOf(".");
   if (lastComma > -1 && lastDot > -1) {
     s = lastComma > lastDot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
-  } else if (lastComma > -1 && FW_LANG === "en" && /^\d{1,3}(,\d{3})+$/.test(s)) {
-    s = s.replace(/,/g, ""); // englische Tausendertrennung: 10,000
+  } else if (lastComma > -1 && FW_DECIMAL_POINT && /^\d{1,3}(,\d{3})+$/.test(s)) {
+    s = s.replace(/,/g, ""); // Tausenderkomma (englisch/arabisch): 10,000
   } else if (lastComma > -1) {
     const parts = s.split(",");
     s = parts.length > 2 ? parts.slice(0, -1).join("") + "." + parts[parts.length - 1] : s.replace(",", ".");
@@ -506,7 +518,7 @@ function parseBetragInput(raw) {
 }
 function formatBetragInput(num) {
   const s = Number(num).toFixed(2);
-  return FW_LANG === "en" ? s : s.replace(".", ",");
+  return FW_DECIMAL_POINT ? s : s.replace(".", ",");
 }
 
 function parseGermanNumber(str) {
@@ -1657,7 +1669,7 @@ function metaLine(entry) {
   }
   else base = tr("Fristende: {d}", { d: formatDate(entry.deadline) });
   if (entry.referenz) {
-    base += ` · ${tr("Ref.:")} ${entry.referenz}`;
+    base += ` · ${tr("Ref.:")} ${ltrText(entry.referenz)}`;
   }
   return base;
 }
@@ -1717,7 +1729,7 @@ function renderCard(entry) {
   if (entry.notiz) card.querySelector(".fw-notiz").textContent = entry.notiz;
   const ibanLine = card.querySelector("#iban-line");
   if (ibanLine) {
-    ibanLine.textContent = `${entry.empfaenger ? entry.empfaenger + " · " : ""}${entry.iban}`;
+    ibanLine.textContent = `${entry.empfaenger ? entry.empfaenger + " · " : ""}${ltrText(entry.iban)}`;
   }
 
   card.querySelector('[data-action="toggle"]').addEventListener("click", () => {
@@ -2108,7 +2120,7 @@ fgFaelligInput.addEventListener("change", () => {
 });
 fgVorlaufInput.addEventListener("change", updatePreview);
 fgZinsInput.addEventListener("input", () => {
-  const cleaned = fgZinsInput.value.replace(/[^\d.,]/g, "");
+  const cleaned = toLatinNumber(fgZinsInput.value).replace(/[^\d.,]/g, "");
   if (cleaned !== fgZinsInput.value) fgZinsInput.value = cleaned;
   fgZinsInput.setCustomValidity("");
   updatePreview();
@@ -2123,7 +2135,7 @@ betragInput.addEventListener("input", () => {
   betragTouched = true;
   betragInput.setCustomValidity("");
   // nur Ziffern, Komma und Punkt zulassen (wie ein Zahlenfeld)
-  const cleaned = betragInput.value.replace(/[^\d.,]/g, "");
+  const cleaned = toLatinNumber(betragInput.value).replace(/[^\d.,]/g, "");
   if (cleaned !== betragInput.value) betragInput.value = cleaned;
   if (currentType === "festgeld") updatePreview();
 });
@@ -2358,7 +2370,7 @@ async function runOcr(file) {
     if (currentType === "festgeld" && !fgZinsInput.value.trim()) {
       const zins = parseZinsFromText(text);
       if (zins) {
-        fgZinsInput.value = FW_LANG === "en" ? String(zins) : String(zins).replace(".", ",");
+        fgZinsInput.value = FW_DECIMAL_POINT ? String(zins) : String(zins).replace(".", ",");
         applied.push(tr("Zinssatz"));
         updatePreview();
       }
@@ -2605,7 +2617,7 @@ form.addEventListener("submit", async (e) => {
     zins: isFg ? zinsWert : null,
     vorlaufTage: isFg ? Number(fgVorlaufInput.value) : null,
     empfaenger: currentType === "rechnung" ? empfaengerInput.value.trim() : "",
-    iban: currentType === "rechnung" ? ibanInput.value.trim().toUpperCase() : "",
+    iban: currentType === "rechnung" ? toLatinDigits(ibanInput.value).trim().toUpperCase() : "",
     beleg: currentBelegDraft,
     status: "aktiv",
     createdAt: new Date().toISOString(),
@@ -3772,7 +3784,7 @@ function openComparePopup(entry) {
     : isVers
       ? tr("günstigere {art} als {name}", { art: VERS_ART_LABELS[entry.versArt] || tr("Versicherung"), name: entry.produkt })
       : tr("günstigere Alternative zu {name}", { name: entry.produkt });
-  const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(searchText.trim())}`;
+  const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(searchText.replace(/[\u2066-\u2069]/g, "").trim())}`;
 
   compareSubtitle.textContent = tr("Für: {name}", { name: entry.produkt });
   compareButtonsWrap.innerHTML = "";

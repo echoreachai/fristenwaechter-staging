@@ -1,3 +1,24 @@
+# Fristen-Wächter – Arabisch (Web 2026-12-21b)
+
+## Was neu ist
+- Arabisch (العربية) im Menü „🌐 Sprache / Language“. Arabisch eingestellte Geräte
+  schalten bei „Automatisch“ von selbst um.
+- Die Oberfläche läuft dann von rechts nach links.
+- Fünf arabische Mehrzahlformen; arabische Ziffern im Betrags- und Zinsfeld.
+- Service Worker: Cache `v13`.
+
+## Vor dem Live-Gang
+- Übersetzung von Muttersprachlern gegenlesen lassen, vor allem Fristen, Kündigung
+  und den Pro-Kauf.
+- Auf echten Geräten testen (iOS und Android).
+- Name, Adresse und Anbieter mit lateinischen Buchstaben eintragen: Das Kündigungs-PDF
+  kann keine arabische Schrift darstellen.
+
+## Übernehmen
+Dieselben Dateien wie im nächsten Abschnitt.
+
+---
+
 # Fristen-Wächter – Spanisch, Griechisch, Ukrainisch, Armenisch (Web 2026-12-21a)
 
 ## Was neu ist

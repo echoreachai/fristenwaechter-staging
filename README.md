@@ -404,15 +404,18 @@ zusätzlich in der Übersicht.
 
 ## Sprache / Language
 
-Die App gibt es auf **Deutsch, Englisch, Spanisch, Griechisch, Ukrainisch und
-Armenisch**: **Menü ☰ → 🌐 Sprache / Language**. Ohne eigene Wahl
+Die App gibt es auf **Deutsch, Englisch, Spanisch, Griechisch, Ukrainisch,
+Armenisch und Arabisch**: **Menü ☰ → 🌐 Sprache / Language**. Ohne eigene Wahl
 (*Automatisch*) folgt die App der Gerätesprache; nicht unterstützte Sprachen
 bekommen Englisch.
 
 - Datum, Beträge und Prozent folgen der Sprache (Englisch: `15/01/2027`,
-  `€119.00`; Ukrainisch: `15.01.2027`, `119,00 €`). Nur im Englischen ist der
-  Punkt das Dezimalzeichen. Kennt der Browser keine armenischen Formate (u. a.
+  `€119.00`; Ukrainisch: `15.01.2027`, `119,00 €`). Im Englischen und
+  Arabischen ist der Punkt das Dezimalzeichen. Kennt der Browser keine armenischen Formate (u. a.
   Chromium), wird das deutsche Format verwendet.
+- **Arabisch** läuft von rechts nach links (`dir="rtl"`, Regeln am Ende von
+  `styles.css`). Angezeigt werden die Ziffern 0–9; im Betrags- und Zinsfeld
+  dürfen auch arabische Ziffern getippt werden (`٤٩٫٩٠` wird zu `49.90`).
 - **Kündigungs- und Einspruchsschreiben bleiben immer deutsch**, da sie an
   deutsche Anbieter gehen. Datenschutz, Impressum und Support-Seite sind
   ebenfalls weiterhin nur deutsch. Die Texterkennung ist auf deutsche Belege
@@ -424,11 +427,12 @@ bekommen Englisch.
 
 **Technik:** Alle Texte stehen im Code auf Deutsch und laufen durch
 `tr("Deutscher Text", {platzhalter})`. `i18n.js` enthält je Sprache ein
-Wörterbuch (`DICT.en`, `DICT.es`, `DICT.el`, `DICT.uk`, `DICT.hy`) und übersetzt
+Wörterbuch (`DICT.en`, `DICT.es`, `DICT.el`, `DICT.uk`, `DICT.hy`, `DICT.ar`) und übersetzt
 auch die festen Texte in `index.html`. Neue Texte: im Code mit `tr("…")`
 umschließen und in jedem Wörterbuch ergänzen; fehlt ein Eintrag, erscheint der
 deutsche Text. Mehrzahlformen sind Listen, z. B. ukrainisch
-`["{n} місяць", "{n} місяці", "{n} місяців"]`, ausgewählt nach `{n}`. Wie man
+`["{n} місяць", "{n} місяці", "{n} місяців"]`, ausgewählt nach `{n}`
+(Arabisch hat fünf Formen: 1, 2, 3–10, 11–99, 100 …). Wie man
 eine weitere Sprache ergänzt, steht im Kopf von `i18n.js`. Fehlt die Datei
 komplett, läuft die App normal auf Deutsch.
 
