@@ -986,3 +986,7 @@ body{
 .fw-btn-secondary.danger{ color: var(--red); border-color: var(--red); }
 :root[data-contrast="more"] .fw-zugang-box,
 :root[data-contrast="more"] .fw-zugang-row{ border-width: 2px; border-color: var(--line); }
+
+/* Lange Wörter (z. B. Armenisch) dürfen das Kategorie-Raster nicht verbreitern */
+.fw-type-opt{ min-width: 0; padding-left: 3px; padding-right: 3px; overflow-wrap: anywhere; }
+:lang(hy) .fw-type-opt{ font-size: calc(11px * var(--fs)); }

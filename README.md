@@ -402,29 +402,35 @@ Bei allen vier Kategorien kann optional ein Betrag in € hinterlegt werden
 (z. B. Rückerstattung, Bußgeld oder Rechnungssumme) — er erscheint dann
 zusätzlich in der Übersicht.
 
-## Sprache / Language (Deutsch & Englisch)
+## Sprache / Language
 
-Seit Web 2026-12-19a lässt sich die App auf Englisch umstellen:
-**Menü ☰ → 🌐 Sprache / Language** mit den Optionen *Automatisch
-(Gerätesprache)*, *Deutsch* und *English*. Ohne eigene Wahl folgt die App der
-Gerätesprache (Deutsch bei `de-*`, sonst Englisch).
+Die App gibt es auf **Deutsch, Englisch, Spanisch, Griechisch, Ukrainisch und
+Armenisch**: **Menü ☰ → 🌐 Sprache / Language**. Ohne eigene Wahl
+(*Automatisch*) folgt die App der Gerätesprache; nicht unterstützte Sprachen
+bekommen Englisch.
 
-- Datum, Beträge und Prozent werden im englischen Modus im britischen Format
-  angezeigt (z. B. `15 Jan 2027`, `€119.00`). Beträge dürfen beim Eingeben
-  dann mit Punkt als Dezimaltrenner eingegeben werden.
+- Datum, Beträge und Prozent folgen der Sprache (Englisch: `15/01/2027`,
+  `€119.00`; Ukrainisch: `15.01.2027`, `119,00 €`). Nur im Englischen ist der
+  Punkt das Dezimalzeichen. Kennt der Browser keine armenischen Formate (u. a.
+  Chromium), wird das deutsche Format verwendet.
 - **Kündigungs- und Einspruchsschreiben bleiben immer deutsch**, da sie an
   deutsche Anbieter gehen. Datenschutz, Impressum und Support-Seite sind
-  ebenfalls weiterhin nur deutsch.
+  ebenfalls weiterhin nur deutsch. Die Texterkennung ist auf deutsche Belege
+  ausgelegt.
 - Die Wahl wird in `localStorage` (`fw_lang`) gespeichert; beim Umschalten
   lädt die App einmal neu.
+- Die Übersetzungen wurden maschinell erstellt und sollten vor dem Live-Gang
+  von Muttersprachlern gegengelesen werden.
 
-**Technik:** Alle Texte stehen im Code weiterhin auf Deutsch und laufen durch
-`tr("Deutscher Text", {platzhalter})`. `i18n.js` enthält das Wörterbuch
-Deutsch → Englisch und übersetzt außerdem die festen Texte in `index.html`
-beim Start. Fehlt ein Eintrag, erscheint einfach der deutsche Text – es geht
-nichts kaputt. Neue Texte: im Code mit `tr("…")` umschließen und die
-englische Fassung in `i18n.js` im `EN`-Objekt ergänzen. Fehlt `i18n.js`
-komplett (z. B. vergessen beim Kopieren), läuft die App normal auf Deutsch.
+**Technik:** Alle Texte stehen im Code auf Deutsch und laufen durch
+`tr("Deutscher Text", {platzhalter})`. `i18n.js` enthält je Sprache ein
+Wörterbuch (`DICT.en`, `DICT.es`, `DICT.el`, `DICT.uk`, `DICT.hy`) und übersetzt
+auch die festen Texte in `index.html`. Neue Texte: im Code mit `tr("…")`
+umschließen und in jedem Wörterbuch ergänzen; fehlt ein Eintrag, erscheint der
+deutsche Text. Mehrzahlformen sind Listen, z. B. ukrainisch
+`["{n} місяць", "{n} місяці", "{n} місяців"]`, ausgewählt nach `{n}`. Wie man
+eine weitere Sprache ergänzt, steht im Kopf von `i18n.js`. Fehlt die Datei
+komplett, läuft die App normal auf Deutsch.
 
 **Wichtig für die Builds:** `i18n.js` muss überall mitkopiert werden. In
 `codemagic.yaml` (Android) ist das erledigt; der iOS-Workflow im Live-Repo
@@ -445,7 +451,7 @@ oder Sonderfällen wie digitalen Inhalten).
 - `index.html` — App-Grundgerüst
 - `styles.css` — Design (Postbuch-/Stempel-Optik)
 - `app.js` — komplette App-Logik (Fristenberechnung, Speicherung, UI)
-- `i18n.js` — Sprachauswahl & englisches Wörterbuch (plus frühes Barrierefreiheits-Setup)
+- `i18n.js` — Sprachauswahl & Wörterbücher (plus frühes Barrierefreiheits-Setup)
 - `manifest.json` — macht die Seite installierbar
 - `sw.js` — Service Worker (Offline-Cache + Best-Effort-Hintergrundprüfung)
 - `icons/` — App-Icons (192px, 512px, maskable)
