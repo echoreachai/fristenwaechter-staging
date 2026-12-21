@@ -13,9 +13,11 @@
 - Auf echten Geräten testen, besonders „Automatisch“ in der iOS-App.
 
 ## Übernehmen
-Live-Repo: i18n.js, index.html, app.js, styles.css, sw.js sowie index.html, app.js und
-styles.css aus android-web/ und ios-web/. Der iOS-Workflow muss `i18n.js` nach `www/`
-kopieren (siehe unten).
+**Nicht einfach kopieren:** `app.js` und `ios-web/app.js` haben im Live-Repo Funktionen,
+die es im Staging nicht gibt (iOS-Erinnerungen, Backup-Hinweis der alten Android-App).
+Auch `i18n.js`, `ios-web/index.html`, `codemagic.yaml` und `Info.plist` weichen dort ab.
+Beim Überschreiben ginge das verloren, die Änderungen müssen zusammengeführt werden.
+Das gilt auch für die älteren Kopierlisten weiter unten.
 
 ---
 
